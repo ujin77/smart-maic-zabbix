@@ -1076,6 +1076,50 @@ def build_ha_rules():
     return rules
 
 
+def build_ha_dashboard():
+    """Dashboard for discovered items: SVG graphs select items by tag."""
+    refs = iter(f"SH{c}{d}" for c in "ABCDEFGH" for d in "ABCDEFGH")
+
+    def svg_widget(name, component, x, y, w=36, h=5):
+        return {
+            "type": "svggraph",
+            "name": name,
+            "x": str(x), "y": str(y), "width": str(w), "height": str(h),
+            "fields": [
+                # Any item of the host that has tag component=<component>
+                {"type": "STRING", "name": "ds.0.items.0", "value": "*"},
+                {"type": "STRING", "name": "ds.0.item_tags.0.tag", "value": "component"},
+                {"type": "INTEGER", "name": "ds.0.item_tags.0.operator", "value": "1"},
+                {"type": "STRING", "name": "ds.0.item_tags.0.value", "value": component},
+                {"type": "INTEGER", "name": "legend_lines", "value": "2"},
+                {"type": "STRING", "name": "reference", "value": next(refs)},
+            ],
+        }
+
+    widgets = [
+        svg_widget("Voltage", "voltage", 0, 0),
+        svg_widget("Active power", "power", 36, 0),
+        svg_widget("Current", "current", 0, 5),
+        svg_widget("Other measurements", "sensor", 36, 5),
+        svg_widget("Energy counters", "counter", 0, 10, w=72),
+        {
+            "type": "graph",
+            "name": "Data availability",
+            "x": "0", "y": "15", "width": "72", "height": "3",
+            "fields": [
+                {"type": "GRAPH", "name": "graphid.0",
+                 "value": {"host": TEMPLATE_HA, "name": "smart-MAIC: Data availability"}},
+                {"type": "STRING", "name": "reference", "value": next(refs)},
+            ],
+        },
+    ]
+    return [{
+        "uuid": make_uuid("dashboard", "overview"),
+        "name": "smart-MAIC overview",
+        "pages": [{"widgets": widgets}],
+    }]
+
+
 HA_MACROS = [m for m in MACROS if m[0] != "{$SMARTMAIC.TEMP.MAX}"] + [
     ('{$SMARTMAIC.CURRENT.MAX:"AT"}', "96",
      "Threshold for the total current sensor (AT), A.",
@@ -1125,6 +1169,7 @@ def build_ha(version: str) -> dict:
         "discovery_rules": build_ha_rules(),
         "tags": [{"tag": "class", "value": "power"}, {"tag": "target", "value": "smart-maic"}],
         "macros": build_macros(cfg["wizard"], HA_MACROS),
+        "dashboards": build_ha_dashboard(),
         "valuemaps": [{
             "uuid": make_uuid("valuemap", "relay"),
             "name": "smart-MAIC relay state",
