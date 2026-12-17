@@ -1,0 +1,1370 @@
+zabbix_export:
+  version: '8.0'
+  template_groups:
+  - uuid: eda6b7a2797d43c98be03c3e42422867
+    name: Templates/Power
+  templates:
+  - uuid: ab322a7a18ed435db164423e349b8062
+    template: smart-MAIC by MQTT Home Assistant discovery
+    name: smart-MAIC by MQTT Home Assistant discovery
+    description: |-
+      smart-MAIC energy meters over MQTT, items discovered from the Home Assistant discovery config.
+
+      Reads homeassistant/device/smart-maic/<sn>/config and creates items for every announced
+      component (sensors and switches) with their names and units. Value templates like
+      {{value_json.PF1*100}} or sums for totals are evaluated by Zabbix preprocessing.
+      Values are taken from smart-maic/<sn>/JSON, availability from smart-maic/<sn>/availability.
+
+      Requires Zabbix agent 2 with the MQTT plugin; all MQTT items are active checks.
+      Do not link together with the static "smart-MAIC D103 by MQTT" template (same keys).
+      Source: https://github.com/ujin77/smart-maic-zabbix
+    wizard_ready: 'YES'
+    readme: Set the device serial number and the MQTT broker URL. Items are created automatically from the Home Assistant discovery config of the device.
+    vendor:
+      name: smart-MAIC community
+      version: 8.0-1
+    groups:
+    - name: Templates/Power
+    items:
+    - uuid: c6f884334eeb440d96d3090d6f894409
+      name: Raw telemetry (JSON)
+      type: ZABBIX_ACTIVE
+      key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      delay: '0'
+      history: 1h
+      value_type: TEXT
+      trends: '0'
+      description: Raw JSON message from topic {$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON. Collected by the MQTT plugin of Zabbix agent 2 (active checks only). The agent subscribes to the topic; every published message becomes a new value, the update interval is ignored.
+      tags:
+      - tag: component
+        value: raw
+    - uuid: 628e483fa5cd492fb36cf200b7e85df0
+      name: Device availability
+      type: ZABBIX_ACTIVE
+      key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/availability","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      description: 'Payload of topic {$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/availability (Home Assistant style: online/offline, published as MQTT last will).'
+      tags:
+      - tag: component
+        value: health
+    - uuid: bb316ff64e20492d91250b16dbc5590a
+      name: Home Assistant discovery config
+      type: ZABBIX_ACTIVE
+      key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      delay: '0'
+      history: 7d
+      value_type: TEXT
+      trends: '0'
+      description: Retained Home Assistant device discovery message from topic {$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config. Device metadata (name, manufacturer, model, serial number, hardware) is taken from its dev object. The message is retained, so it arrives when the agent subscribes and whenever the device republishes it.
+      tags:
+      - tag: component
+        value: raw
+    - uuid: 565abd1e627543a08e6b325afa42eeeb
+      name: Device name
+      type: DEPENDENT
+      key: smartmaic.device.name
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      inventory_link: NAME
+      description: Field $.dev.name of the Home Assistant discovery config.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.dev.name
+        error_handler: DISCARD_VALUE
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: 5a8a5896a24c44e49ed7a342e4f6ee1f
+      name: Manufacturer
+      type: DEPENDENT
+      key: smartmaic.device.manufacturer
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      inventory_link: VENDOR
+      description: Field $.dev.mf of the Home Assistant discovery config.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.dev.mf
+        error_handler: DISCARD_VALUE
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: 36a2cd7cf00749919f49cd2c9aed1747
+      name: Model
+      type: DEPENDENT
+      key: smartmaic.device.model
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      inventory_link: MODEL
+      description: Field $.dev.mdl of the Home Assistant discovery config.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.dev.mdl
+        error_handler: DISCARD_VALUE
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: 4ae7007254ba44f5ba226fa09ecb853c
+      name: Serial number
+      type: DEPENDENT
+      key: smartmaic.device.serial
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      inventory_link: SERIALNO_A
+      description: Field $.dev.sn of the Home Assistant discovery config.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.dev.sn
+        error_handler: DISCARD_VALUE
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: 69fe3ff74d754521a367841c995eae08
+      name: Hardware version
+      type: DEPENDENT
+      key: smartmaic.device.hw
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      inventory_link: HARDWARE
+      description: Field $.dev.hw of the Home Assistant discovery config.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.dev.hw
+        error_handler: DISCARD_VALUE
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: 6eede7469d0c424bbaf6a7432a1b56df
+      name: Discovered components
+      type: DEPENDENT
+      key: smartmaic.device.components
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      description: Comma separated list of components (sensors and switches) announced in the discovery config.
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |-
+          // Names of components announced in the discovery config
+          return Object.keys(JSON.parse(value).cmps || {}).join(', ');
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: 6bef8c3485b74484a7f58908928153f4
+      name: Data available
+      type: CALCULATED
+      key: smartmaic.data.available
+      delay: '{$SMARTMAIC.UPDATE.INTERVAL}'
+      value_type: UNSIGNED
+      params: (count(//mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"],{$SMARTMAIC.NODATA.TIMEOUT})>0)
+      description: 1 if the meter published telemetry during the last {$SMARTMAIC.NODATA.TIMEOUT}, otherwise 0. The meter is powered from the line, so 0 usually means there is no power at all. Use it for an availability graph.
+      valuemap:
+        name: smart-MAIC data availability
+      tags:
+      - tag: component
+        value: health
+    discovery_rules:
+    - uuid: 76771db343704bb691a9b4273ec677c9
+      name: Voltage sensors discovery
+      type: DEPENDENT
+      key: smartmaic.ha.discovery.voltage
+      delay: '0'
+      filter:
+        evaltype: AND
+        conditions:
+        - macro: '{#PLATFORM}'
+          value: ^sensor$
+          formulaid: A
+        - macro: '{#EXPR}'
+          value: .+
+          formulaid: B
+        - macro: '{#DEV_CLA}'
+          value: ^voltage$
+          formulaid: C
+      description: Discovers voltage sensors (device class voltage) from the HA discovery config.
+      item_prototypes:
+      - uuid: 5da799dc9d584e289b88b5b624c2ba9a
+        name: '{#NAME} (raw)'
+        type: DEPENDENT
+        key: smartmaic.ha.raw.voltage[{#ID}]
+        delay: '0'
+        value_type: FLOAT
+        units: '{#UNIT}'
+        description: Last value received from MQTT, used by the item smartmaic.ha.voltage[{#ID}].
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - |-
+            // Evaluate the Home Assistant value template '{#EXPR}' on the telemetry JSON
+            var d = JSON.parse(value);
+            var src = '{#EXPR}';
+            var pos = 0;
+
+            function peek() {
+                while (src.charAt(pos) === ' ') {
+                    pos++;
+                }
+                return src.charAt(pos);
+            }
+
+            function primary() {
+                var c = peek(), m, v;
+                if (c === '(') {
+                    pos++;
+                    v = expr();
+                    if (peek() !== ')') {
+                        throw 'Expected ) at ' + pos;
+                    }
+                    pos++;
+                    return v;
+                }
+                if (c === '-') {
+                    pos++;
+                    return -primary();
+                }
+                m = /^[0-9]+(\.[0-9]+)?/.exec(src.substr(pos));
+                if (m) {
+                    pos += m[0].length;
+                    return parseFloat(m[0]);
+                }
+                m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.substr(pos));
+                if (m) {
+                    pos += m[0].length;
+                    if (typeof d[m[0]] !== 'number') {
+                        throw 'Key ' + m[0] + ' is missing in the message';
+                    }
+                    return d[m[0]];
+                }
+                throw 'Unexpected input at ' + pos + ' in ' + src;
+            }
+
+            function term() {
+                var v = primary(), c;
+                for (;;) {
+                    c = peek();
+                    if (c === '*') { pos++; v *= primary(); }
+                    else if (c === '/') { pos++; v /= primary(); }
+                    else { return v; }
+                }
+            }
+
+            function expr() {
+                var v = term(), c;
+                for (;;) {
+                    c = peek();
+                    if (c === '+') { pos++; v += term(); }
+                    else if (c === '-') { pos++; v -= term(); }
+                    else { return v; }
+                }
+            }
+
+            var result = expr();
+            if (peek() !== '') {
+                throw 'Unexpected input at ' + pos + ' in ' + src;
+            }
+            return result;
+        master_item:
+          key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+        tags:
+        - tag: device_class
+          value: '{#DEV_CLA}'
+        - tag: ha_id
+          value: '{#ID}'
+        - tag: component
+          value: raw
+        history: 31d
+        trends: '0'
+      - uuid: ee914fd1ec8c4c5b96e665d739eb9ecb
+        name: '{#NAME}'
+        type: CALCULATED
+        key: smartmaic.ha.voltage[{#ID}]
+        delay: '{$SMARTMAIC.UPDATE.INTERVAL}'
+        value_type: FLOAT
+        units: '{#UNIT}'
+        params: last(//smartmaic.ha.raw.voltage[{#ID}])*(count(//mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"],{$SMARTMAIC.NODATA.TIMEOUT})>0)
+        description: 'Component {#ID} of the Home Assistant discovery config, value template: {#EXPR}, state class: {#STATE_CLASS}. Becomes 0 when no telemetry arrives for {$SMARTMAIC.NODATA.TIMEOUT}; recalculated every {$SMARTMAIC.UPDATE.INTERVAL}.'
+        tags:
+        - tag: component
+          value: voltage
+        - tag: device_class
+          value: '{#DEV_CLA}'
+        - tag: ha_id
+          value: '{#ID}'
+      trigger_prototypes:
+      - uuid: 63b4acb8ba23499f9778d162c82cf14d
+        expression: last(/smart-MAIC by MQTT Home Assistant discovery/smartmaic.ha.voltage[{#ID}])<{$SMARTMAIC.VOLTAGE.LOSS:"{#ID}"} and last(/smart-MAIC by MQTT Home Assistant discovery/smartmaic.data.available)=1
+        name: 'smart-MAIC: {#NAME}: Voltage is lost'
+        priority: HIGH
+        description: Voltage dropped below {$SMARTMAIC.VOLTAGE.LOSS:"{#ID}"} V. Set this macro with context to 0 for an unused channel.
+        opdata: 'Voltage: {ITEM.LASTVALUE1}'
+        tags:
+        - tag: scope
+          value: availability
+        - tag: ha_id
+          value: '{#ID}'
+      - uuid: 3d2a2333c36d421a97bee8efd6be7ac0
+        expression: max(/smart-MAIC by MQTT Home Assistant discovery/smartmaic.ha.voltage[{#ID}],{$SMARTMAIC.VOLTAGE.PERIOD})<{$SMARTMAIC.VOLTAGE.MIN:"{#ID}"} and last(/smart-MAIC by MQTT Home Assistant discovery/smartmaic.data.available)=1
+        name: 'smart-MAIC: {#NAME}: Low voltage'
+        priority: WARNING
+        description: Voltage was below {$SMARTMAIC.VOLTAGE.MIN:"{#ID}"} V during {$SMARTMAIC.VOLTAGE.PERIOD}.
+        opdata: 'Voltage: {ITEM.LASTVALUE1}'
+        dependencies:
+        - name: 'smart-MAIC: {#NAME}: Voltage is lost'
+          expression: last(/smart-MAIC by MQTT Home Assistant discovery/smartmaic.ha.voltage[{#ID}])<{$SMARTMAIC.VOLTAGE.LOSS:"{#ID}"} and last(/smart-MAIC by MQTT Home Assistant discovery/smartmaic.data.available)=1
+        tags:
+        - tag: scope
+          value: notice
+        - tag: ha_id
+          value: '{#ID}'
+      - uuid: 21fe2078c2ed4c6ab3926ea26a00584e
+        expression: min(/smart-MAIC by MQTT Home Assistant discovery/smartmaic.ha.voltage[{#ID}],{$SMARTMAIC.VOLTAGE.PERIOD})>{$SMARTMAIC.VOLTAGE.MAX:"{#ID}"}
+        name: 'smart-MAIC: {#NAME}: High voltage'
+        priority: AVERAGE
+        description: Voltage was above {$SMARTMAIC.VOLTAGE.MAX:"{#ID}"} V during {$SMARTMAIC.VOLTAGE.PERIOD}.
+        opdata: 'Voltage: {ITEM.LASTVALUE1}'
+        tags:
+        - tag: scope
+          value: notice
+        - tag: ha_id
+          value: '{#ID}'
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |-
+          // Build LLD rows from the Home Assistant device discovery config
+          var cfg = JSON.parse(value);
+          var cmps = cfg.cmps || {};
+          var rows = [];
+          var allowed = /^[A-Za-z0-9_.+\-*\/() ]+$/;
+          for (var id in cmps) {
+              if (!cmps.hasOwnProperty(id)) {
+                  continue;
+              }
+              var c = cmps[id];
+              var expr = '';
+              var m = /^\s*\{\{\s*(.*?)\s*\}\}\s*$/.exec(c.val_tpl || '');
+              if (m) {
+                  expr = m[1].replace(/value_json\./g, '');
+                  if (!allowed.test(expr)) {
+                      expr = '';
+                  }
+              }
+              rows.push({
+                  '{#ID}': id,
+                  '{#NAME}': c.name || id,
+                  '{#PLATFORM}': c.p || '',
+                  '{#DEV_CLA}': c.dev_cla || '',
+                  '{#UNIT}': c.unit_of_meas || '',
+                  '{#STATE_CLASS}': c.stat_cla || '',
+                  '{#EXPR}': expr,
+                  '{#STAT_T}': c.stat_t || cfg.stat_t || '',
+                  '{#STAT_ON}': c.stat_on !== undefined ? String(c.stat_on) : '1',
+                  '{#STAT_OFF}': c.stat_off !== undefined ? String(c.stat_off) : '0'
+              });
+          }
+          return JSON.stringify(rows);
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+    - uuid: 262217eecbe34fe5b2c202439eec0bb3
+      name: Current sensors discovery
+      type: DEPENDENT
+      key: smartmaic.ha.discovery.current
+      delay: '0'
+      filter:
+        evaltype: AND
+        conditions:
+        - macro: '{#PLATFORM}'
+          value: ^sensor$
+          formulaid: A
+        - macro: '{#EXPR}'
+          value: .+
+          formulaid: B
+        - macro: '{#DEV_CLA}'
+          value: ^current$
+          formulaid: C
+      description: Discovers current sensors (device class current).
+      item_prototypes:
+      - uuid: 97f3916f49564d4391b042d872f356b8
+        name: '{#NAME} (raw)'
+        type: DEPENDENT
+        key: smartmaic.ha.raw.current[{#ID}]
+        delay: '0'
+        value_type: FLOAT
+        units: '{#UNIT}'
+        description: Last value received from MQTT, used by the item smartmaic.ha.current[{#ID}].
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - |-
+            // Evaluate the Home Assistant value template '{#EXPR}' on the telemetry JSON
+            var d = JSON.parse(value);
+            var src = '{#EXPR}';
+            var pos = 0;
+
+            function peek() {
+                while (src.charAt(pos) === ' ') {
+                    pos++;
+                }
+                return src.charAt(pos);
+            }
+
+            function primary() {
+                var c = peek(), m, v;
+                if (c === '(') {
+                    pos++;
+                    v = expr();
+                    if (peek() !== ')') {
+                        throw 'Expected ) at ' + pos;
+                    }
+                    pos++;
+                    return v;
+                }
+                if (c === '-') {
+                    pos++;
+                    return -primary();
+                }
+                m = /^[0-9]+(\.[0-9]+)?/.exec(src.substr(pos));
+                if (m) {
+                    pos += m[0].length;
+                    return parseFloat(m[0]);
+                }
+                m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.substr(pos));
+                if (m) {
+                    pos += m[0].length;
+                    if (typeof d[m[0]] !== 'number') {
+                        throw 'Key ' + m[0] + ' is missing in the message';
+                    }
+                    return d[m[0]];
+                }
+                throw 'Unexpected input at ' + pos + ' in ' + src;
+            }
+
+            function term() {
+                var v = primary(), c;
+                for (;;) {
+                    c = peek();
+                    if (c === '*') { pos++; v *= primary(); }
+                    else if (c === '/') { pos++; v /= primary(); }
+                    else { return v; }
+                }
+            }
+
+            function expr() {
+                var v = term(), c;
+                for (;;) {
+                    c = peek();
+                    if (c === '+') { pos++; v += term(); }
+                    else if (c === '-') { pos++; v -= term(); }
+                    else { return v; }
+                }
+            }
+
+            var result = expr();
+            if (peek() !== '') {
+                throw 'Unexpected input at ' + pos + ' in ' + src;
+            }
+            return result;
+        master_item:
+          key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+        tags:
+        - tag: device_class
+          value: '{#DEV_CLA}'
+        - tag: ha_id
+          value: '{#ID}'
+        - tag: component
+          value: raw
+        history: 31d
+        trends: '0'
+      - uuid: 0a2148fb37264fd69516810cbf4662de
+        name: '{#NAME}'
+        type: CALCULATED
+        key: smartmaic.ha.current[{#ID}]
+        delay: '{$SMARTMAIC.UPDATE.INTERVAL}'
+        value_type: FLOAT
+        units: '{#UNIT}'
+        params: last(//smartmaic.ha.raw.current[{#ID}])*(count(//mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"],{$SMARTMAIC.NODATA.TIMEOUT})>0)
+        description: 'Component {#ID} of the Home Assistant discovery config, value template: {#EXPR}, state class: {#STATE_CLASS}. Becomes 0 when no telemetry arrives for {$SMARTMAIC.NODATA.TIMEOUT}; recalculated every {$SMARTMAIC.UPDATE.INTERVAL}.'
+        tags:
+        - tag: component
+          value: current
+        - tag: device_class
+          value: '{#DEV_CLA}'
+        - tag: ha_id
+          value: '{#ID}'
+      trigger_prototypes:
+      - uuid: ec316f989ff241f5a83c6c54567e3b5e
+        expression: min(/smart-MAIC by MQTT Home Assistant discovery/smartmaic.ha.current[{#ID}],{$SMARTMAIC.CURRENT.PERIOD})>{$SMARTMAIC.CURRENT.MAX:"{#ID}"}
+        name: 'smart-MAIC: {#NAME}: High current'
+        priority: AVERAGE
+        description: Current was above {$SMARTMAIC.CURRENT.MAX:"{#ID}"} A during {$SMARTMAIC.CURRENT.PERIOD}.
+        opdata: 'Current: {ITEM.LASTVALUE1}'
+        tags:
+        - tag: scope
+          value: notice
+        - tag: ha_id
+          value: '{#ID}'
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |-
+          // Build LLD rows from the Home Assistant device discovery config
+          var cfg = JSON.parse(value);
+          var cmps = cfg.cmps || {};
+          var rows = [];
+          var allowed = /^[A-Za-z0-9_.+\-*\/() ]+$/;
+          for (var id in cmps) {
+              if (!cmps.hasOwnProperty(id)) {
+                  continue;
+              }
+              var c = cmps[id];
+              var expr = '';
+              var m = /^\s*\{\{\s*(.*?)\s*\}\}\s*$/.exec(c.val_tpl || '');
+              if (m) {
+                  expr = m[1].replace(/value_json\./g, '');
+                  if (!allowed.test(expr)) {
+                      expr = '';
+                  }
+              }
+              rows.push({
+                  '{#ID}': id,
+                  '{#NAME}': c.name || id,
+                  '{#PLATFORM}': c.p || '',
+                  '{#DEV_CLA}': c.dev_cla || '',
+                  '{#UNIT}': c.unit_of_meas || '',
+                  '{#STATE_CLASS}': c.stat_cla || '',
+                  '{#EXPR}': expr,
+                  '{#STAT_T}': c.stat_t || cfg.stat_t || '',
+                  '{#STAT_ON}': c.stat_on !== undefined ? String(c.stat_on) : '1',
+                  '{#STAT_OFF}': c.stat_off !== undefined ? String(c.stat_off) : '0'
+              });
+          }
+          return JSON.stringify(rows);
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+    - uuid: 26bf978ee06244cdaa3ea1b057dd8539
+      name: Power sensors discovery
+      type: DEPENDENT
+      key: smartmaic.ha.discovery.power
+      delay: '0'
+      filter:
+        evaltype: AND
+        conditions:
+        - macro: '{#PLATFORM}'
+          value: ^sensor$
+          formulaid: A
+        - macro: '{#EXPR}'
+          value: .+
+          formulaid: B
+        - macro: '{#DEV_CLA}'
+          value: ^power$
+          formulaid: C
+      description: Discovers active power sensors (device class power).
+      item_prototypes:
+      - uuid: 0d83b74c299e4457976f92307838d047
+        name: '{#NAME} (raw)'
+        type: DEPENDENT
+        key: smartmaic.ha.raw.power[{#ID}]
+        delay: '0'
+        value_type: FLOAT
+        units: '{#UNIT}'
+        description: Last value received from MQTT, used by the item smartmaic.ha.power[{#ID}].
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - |-
+            // Evaluate the Home Assistant value template '{#EXPR}' on the telemetry JSON
+            var d = JSON.parse(value);
+            var src = '{#EXPR}';
+            var pos = 0;
+
+            function peek() {
+                while (src.charAt(pos) === ' ') {
+                    pos++;
+                }
+                return src.charAt(pos);
+            }
+
+            function primary() {
+                var c = peek(), m, v;
+                if (c === '(') {
+                    pos++;
+                    v = expr();
+                    if (peek() !== ')') {
+                        throw 'Expected ) at ' + pos;
+                    }
+                    pos++;
+                    return v;
+                }
+                if (c === '-') {
+                    pos++;
+                    return -primary();
+                }
+                m = /^[0-9]+(\.[0-9]+)?/.exec(src.substr(pos));
+                if (m) {
+                    pos += m[0].length;
+                    return parseFloat(m[0]);
+                }
+                m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.substr(pos));
+                if (m) {
+                    pos += m[0].length;
+                    if (typeof d[m[0]] !== 'number') {
+                        throw 'Key ' + m[0] + ' is missing in the message';
+                    }
+                    return d[m[0]];
+                }
+                throw 'Unexpected input at ' + pos + ' in ' + src;
+            }
+
+            function term() {
+                var v = primary(), c;
+                for (;;) {
+                    c = peek();
+                    if (c === '*') { pos++; v *= primary(); }
+                    else if (c === '/') { pos++; v /= primary(); }
+                    else { return v; }
+                }
+            }
+
+            function expr() {
+                var v = term(), c;
+                for (;;) {
+                    c = peek();
+                    if (c === '+') { pos++; v += term(); }
+                    else if (c === '-') { pos++; v -= term(); }
+                    else { return v; }
+                }
+            }
+
+            var result = expr();
+            if (peek() !== '') {
+                throw 'Unexpected input at ' + pos + ' in ' + src;
+            }
+            return result;
+        master_item:
+          key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+        tags:
+        - tag: device_class
+          value: '{#DEV_CLA}'
+        - tag: ha_id
+          value: '{#ID}'
+        - tag: component
+          value: raw
+        history: 31d
+        trends: '0'
+      - uuid: ea3320d1a8f44418a4d2320d26ef46ab
+        name: '{#NAME}'
+        type: CALCULATED
+        key: smartmaic.ha.power[{#ID}]
+        delay: '{$SMARTMAIC.UPDATE.INTERVAL}'
+        value_type: FLOAT
+        units: '{#UNIT}'
+        params: last(//smartmaic.ha.raw.power[{#ID}])*(count(//mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"],{$SMARTMAIC.NODATA.TIMEOUT})>0)
+        description: 'Component {#ID} of the Home Assistant discovery config, value template: {#EXPR}, state class: {#STATE_CLASS}. Becomes 0 when no telemetry arrives for {$SMARTMAIC.NODATA.TIMEOUT}; recalculated every {$SMARTMAIC.UPDATE.INTERVAL}.'
+        tags:
+        - tag: component
+          value: power
+        - tag: device_class
+          value: '{#DEV_CLA}'
+        - tag: ha_id
+          value: '{#ID}'
+      trigger_prototypes:
+      - uuid: 840019c46b614924a11d3ff563e9cdd2
+        expression: min(/smart-MAIC by MQTT Home Assistant discovery/smartmaic.ha.power[{#ID}],{$SMARTMAIC.CURRENT.PERIOD})>{$SMARTMAIC.POWER.MAX:"{#ID}"}
+        name: 'smart-MAIC: {#NAME}: Power is too high'
+        priority: WARNING
+        description: Active power was above {$SMARTMAIC.POWER.MAX:"{#ID}"} W during {$SMARTMAIC.CURRENT.PERIOD}.
+        opdata: 'Power: {ITEM.LASTVALUE1}'
+        tags:
+        - tag: scope
+          value: notice
+        - tag: ha_id
+          value: '{#ID}'
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |-
+          // Build LLD rows from the Home Assistant device discovery config
+          var cfg = JSON.parse(value);
+          var cmps = cfg.cmps || {};
+          var rows = [];
+          var allowed = /^[A-Za-z0-9_.+\-*\/() ]+$/;
+          for (var id in cmps) {
+              if (!cmps.hasOwnProperty(id)) {
+                  continue;
+              }
+              var c = cmps[id];
+              var expr = '';
+              var m = /^\s*\{\{\s*(.*?)\s*\}\}\s*$/.exec(c.val_tpl || '');
+              if (m) {
+                  expr = m[1].replace(/value_json\./g, '');
+                  if (!allowed.test(expr)) {
+                      expr = '';
+                  }
+              }
+              rows.push({
+                  '{#ID}': id,
+                  '{#NAME}': c.name || id,
+                  '{#PLATFORM}': c.p || '',
+                  '{#DEV_CLA}': c.dev_cla || '',
+                  '{#UNIT}': c.unit_of_meas || '',
+                  '{#STATE_CLASS}': c.stat_cla || '',
+                  '{#EXPR}': expr,
+                  '{#STAT_T}': c.stat_t || cfg.stat_t || '',
+                  '{#STAT_ON}': c.stat_on !== undefined ? String(c.stat_on) : '1',
+                  '{#STAT_OFF}': c.stat_off !== undefined ? String(c.stat_off) : '0'
+              });
+          }
+          return JSON.stringify(rows);
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+    - uuid: 8301e611092447d4b647b328a24630b7
+      name: Other measurements discovery
+      type: DEPENDENT
+      key: smartmaic.ha.discovery.sensor
+      delay: '0'
+      filter:
+        evaltype: AND
+        conditions:
+        - macro: '{#PLATFORM}'
+          value: ^sensor$
+          formulaid: A
+        - macro: '{#EXPR}'
+          value: .+
+          formulaid: B
+        - macro: '{#DEV_CLA}'
+          value: ^(voltage|current|power)$
+          formulaid: C
+          operator: NOT_MATCHES_REGEX
+        - macro: '{#STATE_CLASS}'
+          value: ^measurement$
+          formulaid: D
+      description: Discovers other sensors with state class measurement (power factor, ...).
+      item_prototypes:
+      - uuid: a3208f2072764b9f92f1204a7d998196
+        name: '{#NAME} (raw)'
+        type: DEPENDENT
+        key: smartmaic.ha.raw.sensor[{#ID}]
+        delay: '0'
+        value_type: FLOAT
+        units: '{#UNIT}'
+        description: Last value received from MQTT, used by the item smartmaic.ha.sensor[{#ID}].
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - |-
+            // Evaluate the Home Assistant value template '{#EXPR}' on the telemetry JSON
+            var d = JSON.parse(value);
+            var src = '{#EXPR}';
+            var pos = 0;
+
+            function peek() {
+                while (src.charAt(pos) === ' ') {
+                    pos++;
+                }
+                return src.charAt(pos);
+            }
+
+            function primary() {
+                var c = peek(), m, v;
+                if (c === '(') {
+                    pos++;
+                    v = expr();
+                    if (peek() !== ')') {
+                        throw 'Expected ) at ' + pos;
+                    }
+                    pos++;
+                    return v;
+                }
+                if (c === '-') {
+                    pos++;
+                    return -primary();
+                }
+                m = /^[0-9]+(\.[0-9]+)?/.exec(src.substr(pos));
+                if (m) {
+                    pos += m[0].length;
+                    return parseFloat(m[0]);
+                }
+                m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.substr(pos));
+                if (m) {
+                    pos += m[0].length;
+                    if (typeof d[m[0]] !== 'number') {
+                        throw 'Key ' + m[0] + ' is missing in the message';
+                    }
+                    return d[m[0]];
+                }
+                throw 'Unexpected input at ' + pos + ' in ' + src;
+            }
+
+            function term() {
+                var v = primary(), c;
+                for (;;) {
+                    c = peek();
+                    if (c === '*') { pos++; v *= primary(); }
+                    else if (c === '/') { pos++; v /= primary(); }
+                    else { return v; }
+                }
+            }
+
+            function expr() {
+                var v = term(), c;
+                for (;;) {
+                    c = peek();
+                    if (c === '+') { pos++; v += term(); }
+                    else if (c === '-') { pos++; v -= term(); }
+                    else { return v; }
+                }
+            }
+
+            var result = expr();
+            if (peek() !== '') {
+                throw 'Unexpected input at ' + pos + ' in ' + src;
+            }
+            return result;
+        master_item:
+          key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+        tags:
+        - tag: device_class
+          value: '{#DEV_CLA}'
+        - tag: ha_id
+          value: '{#ID}'
+        - tag: component
+          value: raw
+        history: 31d
+        trends: '0'
+      - uuid: 2aee3b50355749e982e252dcae5c64c5
+        name: '{#NAME}'
+        type: CALCULATED
+        key: smartmaic.ha.sensor[{#ID}]
+        delay: '{$SMARTMAIC.UPDATE.INTERVAL}'
+        value_type: FLOAT
+        units: '{#UNIT}'
+        params: last(//smartmaic.ha.raw.sensor[{#ID}])*(count(//mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"],{$SMARTMAIC.NODATA.TIMEOUT})>0)
+        description: 'Component {#ID} of the Home Assistant discovery config, value template: {#EXPR}, state class: {#STATE_CLASS}. Becomes 0 when no telemetry arrives for {$SMARTMAIC.NODATA.TIMEOUT}; recalculated every {$SMARTMAIC.UPDATE.INTERVAL}.'
+        tags:
+        - tag: component
+          value: sensor
+        - tag: device_class
+          value: '{#DEV_CLA}'
+        - tag: ha_id
+          value: '{#ID}'
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |-
+          // Build LLD rows from the Home Assistant device discovery config
+          var cfg = JSON.parse(value);
+          var cmps = cfg.cmps || {};
+          var rows = [];
+          var allowed = /^[A-Za-z0-9_.+\-*\/() ]+$/;
+          for (var id in cmps) {
+              if (!cmps.hasOwnProperty(id)) {
+                  continue;
+              }
+              var c = cmps[id];
+              var expr = '';
+              var m = /^\s*\{\{\s*(.*?)\s*\}\}\s*$/.exec(c.val_tpl || '');
+              if (m) {
+                  expr = m[1].replace(/value_json\./g, '');
+                  if (!allowed.test(expr)) {
+                      expr = '';
+                  }
+              }
+              rows.push({
+                  '{#ID}': id,
+                  '{#NAME}': c.name || id,
+                  '{#PLATFORM}': c.p || '',
+                  '{#DEV_CLA}': c.dev_cla || '',
+                  '{#UNIT}': c.unit_of_meas || '',
+                  '{#STATE_CLASS}': c.stat_cla || '',
+                  '{#EXPR}': expr,
+                  '{#STAT_T}': c.stat_t || cfg.stat_t || '',
+                  '{#STAT_ON}': c.stat_on !== undefined ? String(c.stat_on) : '1',
+                  '{#STAT_OFF}': c.stat_off !== undefined ? String(c.stat_off) : '0'
+              });
+          }
+          return JSON.stringify(rows);
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+    - uuid: f68a43937cf64233aa6429cfe03b8312
+      name: Counters discovery
+      type: DEPENDENT
+      key: smartmaic.ha.discovery.counter
+      delay: '0'
+      filter:
+        evaltype: AND
+        conditions:
+        - macro: '{#PLATFORM}'
+          value: ^sensor$
+          formulaid: A
+        - macro: '{#EXPR}'
+          value: .+
+          formulaid: B
+        - macro: '{#DEV_CLA}'
+          value: ^(voltage|current|power)$
+          formulaid: C
+          operator: NOT_MATCHES_REGEX
+        - macro: '{#STATE_CLASS}'
+          value: ^measurement$
+          formulaid: D
+          operator: NOT_MATCHES_REGEX
+      description: Discovers counters (energy, state class total_increasing); they keep the last value when there is no data.
+      item_prototypes:
+      - uuid: c20e3a2093a9419ea583a44178a40102
+        name: '{#NAME}'
+        type: DEPENDENT
+        key: smartmaic.ha.counter[{#ID}]
+        delay: '0'
+        value_type: FLOAT
+        units: '{#UNIT}'
+        description: 'Component {#ID} of the Home Assistant discovery config, value template: {#EXPR}, state class: {#STATE_CLASS}.'
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - |-
+            // Evaluate the Home Assistant value template '{#EXPR}' on the telemetry JSON
+            var d = JSON.parse(value);
+            var src = '{#EXPR}';
+            var pos = 0;
+
+            function peek() {
+                while (src.charAt(pos) === ' ') {
+                    pos++;
+                }
+                return src.charAt(pos);
+            }
+
+            function primary() {
+                var c = peek(), m, v;
+                if (c === '(') {
+                    pos++;
+                    v = expr();
+                    if (peek() !== ')') {
+                        throw 'Expected ) at ' + pos;
+                    }
+                    pos++;
+                    return v;
+                }
+                if (c === '-') {
+                    pos++;
+                    return -primary();
+                }
+                m = /^[0-9]+(\.[0-9]+)?/.exec(src.substr(pos));
+                if (m) {
+                    pos += m[0].length;
+                    return parseFloat(m[0]);
+                }
+                m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.substr(pos));
+                if (m) {
+                    pos += m[0].length;
+                    if (typeof d[m[0]] !== 'number') {
+                        throw 'Key ' + m[0] + ' is missing in the message';
+                    }
+                    return d[m[0]];
+                }
+                throw 'Unexpected input at ' + pos + ' in ' + src;
+            }
+
+            function term() {
+                var v = primary(), c;
+                for (;;) {
+                    c = peek();
+                    if (c === '*') { pos++; v *= primary(); }
+                    else if (c === '/') { pos++; v /= primary(); }
+                    else { return v; }
+                }
+            }
+
+            function expr() {
+                var v = term(), c;
+                for (;;) {
+                    c = peek();
+                    if (c === '+') { pos++; v += term(); }
+                    else if (c === '-') { pos++; v -= term(); }
+                    else { return v; }
+                }
+            }
+
+            var result = expr();
+            if (peek() !== '') {
+                throw 'Unexpected input at ' + pos + ' in ' + src;
+            }
+            return result;
+        master_item:
+          key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+        tags:
+        - tag: component
+          value: counter
+        - tag: device_class
+          value: '{#DEV_CLA}'
+        - tag: ha_id
+          value: '{#ID}'
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |-
+          // Build LLD rows from the Home Assistant device discovery config
+          var cfg = JSON.parse(value);
+          var cmps = cfg.cmps || {};
+          var rows = [];
+          var allowed = /^[A-Za-z0-9_.+\-*\/() ]+$/;
+          for (var id in cmps) {
+              if (!cmps.hasOwnProperty(id)) {
+                  continue;
+              }
+              var c = cmps[id];
+              var expr = '';
+              var m = /^\s*\{\{\s*(.*?)\s*\}\}\s*$/.exec(c.val_tpl || '');
+              if (m) {
+                  expr = m[1].replace(/value_json\./g, '');
+                  if (!allowed.test(expr)) {
+                      expr = '';
+                  }
+              }
+              rows.push({
+                  '{#ID}': id,
+                  '{#NAME}': c.name || id,
+                  '{#PLATFORM}': c.p || '',
+                  '{#DEV_CLA}': c.dev_cla || '',
+                  '{#UNIT}': c.unit_of_meas || '',
+                  '{#STATE_CLASS}': c.stat_cla || '',
+                  '{#EXPR}': expr,
+                  '{#STAT_T}': c.stat_t || cfg.stat_t || '',
+                  '{#STAT_ON}': c.stat_on !== undefined ? String(c.stat_on) : '1',
+                  '{#STAT_OFF}': c.stat_off !== undefined ? String(c.stat_off) : '0'
+              });
+          }
+          return JSON.stringify(rows);
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+    - uuid: 3ef5c8a70b3045b5b3ca7c78f41a134e
+      name: Switches discovery
+      type: DEPENDENT
+      key: smartmaic.ha.discovery.switch
+      delay: '0'
+      filter:
+        evaltype: AND
+        conditions:
+        - macro: '{#PLATFORM}'
+          value: ^switch$
+          formulaid: A
+      description: Discovers switches (relays) and subscribes to their state topics.
+      item_prototypes:
+      - uuid: f219e5de47bd4ef1b3352c0436574dfc
+        name: '{#NAME} state'
+        type: ZABBIX_ACTIVE
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{#STAT_T}","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+        delay: '0'
+        value_type: UNSIGNED
+        description: State of switch {#ID} from topic {#STAT_T} (1 - on, 0 - off).
+        valuemap:
+          name: smart-MAIC relay state
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - |-
+            // Map Home Assistant state payloads to 1/0
+            if (value === '{#STAT_ON}') {
+                return 1;
+            }
+            if (value === '{#STAT_OFF}') {
+                return 0;
+            }
+            throw 'Unknown switch state: ' + value;
+        tags:
+        - tag: component
+          value: relay
+        - tag: ha_id
+          value: '{#ID}'
+      trigger_prototypes:
+      - uuid: c7cdf0881a5b4135ad4b54f338293938
+        expression: change(/smart-MAIC by MQTT Home Assistant discovery/mqtt.get["{$SMARTMAIC.MQTT.URL}","{#STAT_T}","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"])<>0
+        name: 'smart-MAIC: {#NAME} state has changed'
+        priority: INFO
+        description: The switch was turned on or off.
+        opdata: 'Current state: {ITEM.LASTVALUE1}'
+        manual_close: 'YES'
+        tags:
+        - tag: scope
+          value: notice
+        - tag: ha_id
+          value: '{#ID}'
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |-
+          // Build LLD rows from the Home Assistant device discovery config
+          var cfg = JSON.parse(value);
+          var cmps = cfg.cmps || {};
+          var rows = [];
+          var allowed = /^[A-Za-z0-9_.+\-*\/() ]+$/;
+          for (var id in cmps) {
+              if (!cmps.hasOwnProperty(id)) {
+                  continue;
+              }
+              var c = cmps[id];
+              var expr = '';
+              var m = /^\s*\{\{\s*(.*?)\s*\}\}\s*$/.exec(c.val_tpl || '');
+              if (m) {
+                  expr = m[1].replace(/value_json\./g, '');
+                  if (!allowed.test(expr)) {
+                      expr = '';
+                  }
+              }
+              rows.push({
+                  '{#ID}': id,
+                  '{#NAME}': c.name || id,
+                  '{#PLATFORM}': c.p || '',
+                  '{#DEV_CLA}': c.dev_cla || '',
+                  '{#UNIT}': c.unit_of_meas || '',
+                  '{#STATE_CLASS}': c.stat_cla || '',
+                  '{#EXPR}': expr,
+                  '{#STAT_T}': c.stat_t || cfg.stat_t || '',
+                  '{#STAT_ON}': c.stat_on !== undefined ? String(c.stat_on) : '1',
+                  '{#STAT_OFF}': c.stat_off !== undefined ? String(c.stat_off) : '0'
+              });
+          }
+          return JSON.stringify(rows);
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+    tags:
+    - tag: class
+      value: power
+    - tag: target
+      value: smart-maic
+    macros:
+    - macro: '{$SMARTMAIC.MQTT.URL}'
+      value: tcp://localhost:1883
+      description: 'MQTT broker URL as seen from Zabbix agent 2: tcp://, ws:// or tls://host:port.'
+      config:
+        type: TEXT
+        priority: '1'
+        section_name: MQTT connection
+        label: Broker URL
+    - macro: '{$SMARTMAIC.MQTT.USER}'
+      description: MQTT user name (leave empty for anonymous access).
+      config:
+        type: TEXT
+        priority: '2'
+        section_name: MQTT connection
+        label: User name
+    - macro: '{$SMARTMAIC.MQTT.PASSWORD}'
+      type: SECRET_TEXT
+      description: MQTT password.
+      config:
+        type: TEXT
+        priority: '3'
+        section_name: MQTT connection
+        label: Password
+    - macro: '{$SMARTMAIC.MQTT.TOPIC.PREFIX}'
+      value: smart-maic
+      description: Topic prefix configured on the device.
+      config:
+        type: TEXT
+        priority: '4'
+        section_name: MQTT connection
+        label: Topic prefix
+    - macro: '{$SMARTMAIC.HA.PREFIX}'
+      value: homeassistant
+      description: Home Assistant discovery prefix (device metadata is read from <prefix>/device/smart-maic/<sn>/config).
+      config:
+        type: TEXT
+        priority: '5'
+        section_name: MQTT connection
+        label: Home Assistant discovery prefix
+    - macro: '{$SMARTMAIC.SN}'
+      description: Device serial number, the middle part of the topic (smart-maic/<sn>/JSON).
+      config:
+        type: TEXT
+        priority: '6'
+        section_name: MQTT connection
+        label: Device serial number
+        required: 'YES'
+        regex: ^[0-9A-Za-z_-]+$
+    - macro: '{$SMARTMAIC.NODATA.TIMEOUT}'
+      value: 2m
+      description: Time without telemetry after which measurements become 0 and a problem is raised.
+      config:
+        type: TEXT
+        priority: '7'
+        section_name: Thresholds
+        label: No data timeout
+    - macro: '{$SMARTMAIC.UPDATE.INTERVAL}'
+      value: 30s
+      description: How often measurements and data availability are recalculated.
+      config:
+        type: TEXT
+        priority: '8'
+        section_name: Thresholds
+        label: Update interval
+    - macro: '{$SMARTMAIC.VOLTAGE.MIN}'
+      value: '207'
+      description: 'Low voltage threshold, V (230 V -10%). Use context for a phase: {$SMARTMAIC.VOLTAGE.MIN:"2"}.'
+      config:
+        type: TEXT
+        priority: '9'
+        section_name: Thresholds
+        label: Low voltage, V
+    - macro: '{$SMARTMAIC.VOLTAGE.MAX}'
+      value: '253'
+      description: High voltage threshold, V (230 V +10%). Use context for a phase.
+      config:
+        type: TEXT
+        priority: '10'
+        section_name: Thresholds
+        label: High voltage, V
+    - macro: '{$SMARTMAIC.VOLTAGE.LOSS}'
+      value: '50'
+      description: Below this voltage the phase is treated as lost, V. Set to 0 with context to ignore an unused phase.
+      config:
+        type: TEXT
+        priority: '11'
+        section_name: Thresholds
+        label: Phase loss voltage, V
+    - macro: '{$SMARTMAIC.VOLTAGE.PERIOD}'
+      value: 2m
+      description: Period during which voltage must stay out of range to raise a problem.
+      config:
+        type: TEXT
+        priority: '12'
+        section_name: Thresholds
+        label: Voltage evaluation period
+    - macro: '{$SMARTMAIC.CURRENT.MAX}'
+      value: '32'
+      description: 'Phase current threshold, A. Use context for a phase: {$SMARTMAIC.CURRENT.MAX:"1"}.'
+      config:
+        type: TEXT
+        priority: '13'
+        section_name: Thresholds
+        label: Max phase current, A
+    - macro: '{$SMARTMAIC.CURRENT.PERIOD}'
+      value: 5m
+      description: Period during which current/power must stay above the threshold to raise a problem.
+      config:
+        type: TEXT
+        priority: '14'
+        section_name: Thresholds
+        label: Current evaluation period
+    - macro: '{$SMARTMAIC.POWER.MAX}'
+      value: '15000'
+      description: Total active power threshold, W.
+      config:
+        type: TEXT
+        priority: '15'
+        section_name: Thresholds
+        label: Max total power, W
+    - macro: '{$SMARTMAIC.CURRENT.MAX:"AT"}'
+      value: '96'
+      description: Threshold for the total current sensor (AT), A.
+      config:
+        type: TEXT
+        priority: '16'
+        section_name: Thresholds
+        label: Max total current, A
+    valuemaps:
+    - uuid: a5407c66c02e40dfa81924dae4276cad
+      name: smart-MAIC relay state
+      mappings:
+      - value: '0'
+        newvalue: 'Off'
+      - value: '1'
+        newvalue: 'On'
+    - uuid: 5dd6a8ffef664555ade112325d95741e
+      name: smart-MAIC data availability
+      mappings:
+      - value: '0'
+        newvalue: No data
+      - value: '1'
+        newvalue: Available
+  triggers:
+  - uuid: 0897772e922b43c88b8356ef953af112
+    expression: last(/smart-MAIC by MQTT Home Assistant discovery/mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/availability","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"])="offline"
+    name: 'smart-MAIC: Device is offline'
+    priority: HIGH
+    description: The device published 'offline' to its availability topic (usually the broker sends the last will when the device disconnects).
+    tags:
+    - tag: scope
+      value: availability
+  - uuid: 7bea0f0401644197bcf06fab25255704
+    expression: last(/smart-MAIC by MQTT Home Assistant discovery/smartmaic.data.available)=0
+    name: 'smart-MAIC: No data from the meter for {$SMARTMAIC.NODATA.TIMEOUT} (power outage?)'
+    priority: HIGH
+    description: The meter has not published telemetry for {$SMARTMAIC.NODATA.TIMEOUT}. It is powered from the line, so most likely there is no power at all. Otherwise check the device, the broker and Zabbix agent 2 active checks.
+    dependencies:
+    - name: 'smart-MAIC: Device is offline'
+      expression: last(/smart-MAIC by MQTT Home Assistant discovery/mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/availability","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"])="offline"
+    tags:
+    - tag: scope
+      value: availability
+  graphs:
+  - uuid: c551d911dc444b978ef98f2fc011d202
+    name: 'smart-MAIC: Data availability'
+    height: '120'
+    yaxismax: '1'
+    ymax_type_1: FIXED
+    graph_items:
+    - color: 4CAF50
+      item:
+        host: smart-MAIC by MQTT Home Assistant discovery
+        key: smartmaic.data.available
+      drawtype: FILLED_REGION
