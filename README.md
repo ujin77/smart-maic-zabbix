@@ -4,12 +4,16 @@
 публікують телеметрію в MQTT. Дані збирає **Zabbix agent 2** через вбудований
 MQTT-плагін (`mqtt.get`).
 
-| Zabbix | Файл |
-|--------|------|
-| 7.0 LTS (і новіші 7.x) | [`templates/7.0/template_smart_maic_mqtt.yaml`](templates/7.0/template_smart_maic_mqtt.yaml) |
-| 8.0 LTS | [`templates/8.0/template_smart_maic_mqtt.yaml`](templates/8.0/template_smart_maic_mqtt.yaml) |
+Є два шаблони, тобто два режими роботи:
 
-Обидва файли перевірено імпортом у Zabbix 7.0.32 і 8.0.0 та наскрізним тестом
+| Шаблон | Як з'являються елементи | Zabbix 7.0 | Zabbix 8.0 |
+|--------|------------------------|-----------|-----------|
+| `smart-MAIC D103 by MQTT` | статичний набір для D103 (3 фази, температура, енергія за день і місяць, графіки, дашборд) | [файл](templates/7.0/template_smart_maic_mqtt.yaml) | [файл](templates/8.0/template_smart_maic_mqtt.yaml) |
+| `smart-MAIC by MQTT Home Assistant discovery` | автоматично з discovery-конфігу Home Assistant, тому підходить і для інших моделей | [файл](templates/7.0/template_smart_maic_mqtt_ha.yaml) | [файл](templates/8.0/template_smart_maic_mqtt_ha.yaml) |
+
+На один хост прив'язуйте **лише один** із них: у них однакові ключі MQTT-елементів.
+
+Усі файли перевірено імпортом у Zabbix 7.0.32 і 8.0.0 та наскрізним тестом
 (mosquitto з авторизацією → agent 2 → server). Версія 8.0 додатково готова до
 Host Wizard (`wizard_ready`, підписи й секції макросів).
 
@@ -128,13 +132,46 @@ Model, Serial number A, Hardware), тож якщо ввімкнути на хо�
 {$SMARTMAIC.VOLTAGE.MIN:"3"}  = 0
 ```
 
+## Режим Home Assistant discovery
+
+Шаблон `smart-MAIC by MQTT Home Assistant discovery` читає retained-повідомлення
+`homeassistant/device/smart-maic/<sn>/config` і створює елементи через LLD для
+кожного компонента з `cmps`. Назви й одиниці беруться з конфігу (`name`,
+`unit_of_meas`), а значення обчислюються за `val_tpl` з `smart-maic/<sn>/JSON`.
+
+- Шаблони значень на кшталт `{{value_json.PF1*100}}` чи
+  `{{value_json.A1+value_json.A2+value_json.A3}}` рахує JavaScript-препроцесинг
+  Zabbix. Він розбирає лише арифметику (`+ - * /`, дужки, числа, ключі JSON) і нічого
+  не виконує через `eval`. Компоненти з Jinja-логікою (`{% if ... %}`, наприклад `WD`)
+  пропускаються, бо доступність і так відстежується окремо.
+- Правила виявлення поділені за класом пристрою (`dev_cla`):
+
+  | Правило | Компоненти | Тригери |
+  |---------|-----------|---------|
+  | Voltage sensors discovery | `voltage` | втрата фази, низька й висока напруга |
+  | Current sensors discovery | `current` | великий струм |
+  | Power sensors discovery | `power` | велика потужність |
+  | Other sensors discovery | решта сенсорів (енергія, PF, ...) | немає |
+  | Switches discovery | `switch` | зміна стану (підписка на `stat_t` перемикача) |
+
+- Контекст порогових макросів тут дорівнює **ідентифікатору компонента** з конфігу:
+  `{$SMARTMAIC.VOLTAGE.MIN:"V2"}`, `{$SMARTMAIC.CURRENT.MAX:"AT"}`,
+  `{$SMARTMAIC.POWER.MAX:"WT"}`. Для загального струму `AT` у шаблоні вже задано
+  `{$SMARTMAIC.CURRENT.MAX:"AT"} = 96`.
+- Метадані пристрою (назва, модель, серійний номер, залізо) та тригери *offline* і
+  *no telemetry* такі самі, як у статичному шаблоні.
+- Графіків і дашборду в цьому шаблоні немає: набір елементів заздалегідь невідомий.
+
+Конфіг retained, тому агент отримує його одразу після підписки, а виявлення
+повторюється, коли конфіг змінюється, і щонайменше раз на добу.
+
 ## Розробка
 
 Обидва YAML-файли генеруються з одного джерела, тому вручну їх краще не правити:
 
 ```bash
 pip install pyyaml
-python3 tools/generate.py          # перезаписує templates/*/template_smart_maic_mqtt.yaml
+python3 tools/generate.py          # перезаписує templates/*/*.yaml
 ```
 
 UUID детерміновані: повторна генерація їх не змінює, і повторний імпорт оновлює

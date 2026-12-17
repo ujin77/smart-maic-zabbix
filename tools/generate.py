@@ -20,6 +20,7 @@ from pathlib import Path
 import yaml
 
 TEMPLATE = "smart-MAIC D103 by MQTT"
+TEMPLATE_HA = "smart-MAIC by MQTT Home Assistant discovery"
 GROUP = "Templates/Power"
 PHASES = (1, 2, 3)
 
@@ -28,10 +29,21 @@ SECTION_CONN = "MQTT connection"
 SECTION_THRESH = "Thresholds"
 
 
+# Template currently being built; UUIDs and item references depend on it
+_CTX = {"template": TEMPLATE}
+
+
 def make_uuid(*parts: str) -> str:
     """Stable UUIDv4-shaped hex id (Zabbix requires the v4 layout)."""
-    digest = hashlib.sha256("|".join((TEMPLATE,) + parts).encode()).digest()[:16]
+    digest = hashlib.sha256("|".join((_CTX["template"],) + parts).encode()).digest()[:16]
     return uuid.UUID(bytes=digest, version=4).hex
+
+
+# Shared by all templates of this repository
+# (same value as the first release used, so re-import keeps matching the group)
+GROUP_UUID = uuid.UUID(
+    bytes=hashlib.sha256(f"{TEMPLATE}|group|{GROUP}".encode()).digest()[:16], version=4
+).hex
 
 
 def mqtt_key(suffix: str) -> str:
@@ -56,7 +68,7 @@ KEY_HA = (
 
 def ref(key: str) -> str:
     """Item reference for trigger expressions."""
-    return f"/{TEMPLATE}/{key}"
+    return f"/{_CTX['template']}/{key}"
 
 
 def tags(**kw: str) -> list[dict]:
@@ -556,9 +568,9 @@ MACROS = [
 ]
 
 
-def build_macros(with_wizard: bool):
+def build_macros(with_wizard: bool, macros=None):
     out = []
-    for prio, (macro, value, descr, mtype, section, label) in enumerate(MACROS, start=1):
+    for prio, (macro, value, descr, mtype, section, label) in enumerate(macros or MACROS, start=1):
         m = {"macro": macro}
         if mtype != "TEXT":
             m["type"] = mtype
@@ -606,6 +618,7 @@ VERSIONS = {
 
 def build(version: str) -> dict:
     cfg = VERSIONS[version]
+    _CTX["template"] = TEMPLATE
     tpl = {
         "uuid": make_uuid("template"),
         "template": TEMPLATE,
@@ -638,10 +651,360 @@ def build(version: str) -> dict:
     return {
         "zabbix_export": {
             "version": version,
-            "template_groups": [{"uuid": make_uuid("group", GROUP), "name": GROUP}],
+            "template_groups": [{"uuid": GROUP_UUID, "name": GROUP}],
             "templates": [tpl],
             "triggers": build_triggers(),
             "graphs": build_graphs(),
+        }
+    }
+
+
+# --------------------------------------------------------------------------
+# Home Assistant discovery template: items are created by LLD from the
+# components (cmps) announced in homeassistant/device/smart-maic/<sn>/config
+# --------------------------------------------------------------------------
+
+# LLD: one row per component of the discovery config. val_tpl like
+# "{{value_json.PF1*100}}" is reduced to a plain arithmetic expression
+# ("PF1*100"); templates with Jinja statements ({% ... %}) are skipped.
+HA_LLD_SCRIPT = """\
+// Build LLD rows from the Home Assistant device discovery config
+var cfg = JSON.parse(value);
+var cmps = cfg.cmps || {};
+var rows = [];
+var allowed = /^[A-Za-z0-9_.+\\-*\\/() ]+$/;
+for (var id in cmps) {
+    if (!cmps.hasOwnProperty(id)) {
+        continue;
+    }
+    var c = cmps[id];
+    var expr = '';
+    var m = /^\\s*\\{\\{\\s*(.*?)\\s*\\}\\}\\s*$/.exec(c.val_tpl || '');
+    if (m) {
+        expr = m[1].replace(/value_json\\./g, '');
+        if (!allowed.test(expr)) {
+            expr = '';
+        }
+    }
+    rows.push({
+        '{#ID}': id,
+        '{#NAME}': c.name || id,
+        '{#PLATFORM}': c.p || '',
+        '{#DEV_CLA}': c.dev_cla || '',
+        '{#UNIT}': c.unit_of_meas || '',
+        '{#STATE_CLASS}': c.stat_cla || '',
+        '{#EXPR}': expr,
+        '{#STAT_T}': c.stat_t || cfg.stat_t || '',
+        '{#STAT_ON}': c.stat_on !== undefined ? String(c.stat_on) : '1',
+        '{#STAT_OFF}': c.stat_off !== undefined ? String(c.stat_off) : '0'
+    });
+}
+return JSON.stringify(rows);"""
+
+# Evaluates {#EXPR} against the telemetry JSON with a tiny parser
+# (+ - * / and parentheses only), no eval() of data received from MQTT.
+HA_EXPR_SCRIPT = """\
+// Evaluate the Home Assistant value template '{#EXPR}' on the telemetry JSON
+var d = JSON.parse(value);
+var src = '{#EXPR}';
+var pos = 0;
+
+function peek() {
+    while (src.charAt(pos) === ' ') {
+        pos++;
+    }
+    return src.charAt(pos);
+}
+
+function primary() {
+    var c = peek(), m, v;
+    if (c === '(') {
+        pos++;
+        v = expr();
+        if (peek() !== ')') {
+            throw 'Expected ) at ' + pos;
+        }
+        pos++;
+        return v;
+    }
+    if (c === '-') {
+        pos++;
+        return -primary();
+    }
+    m = /^[0-9]+(\\.[0-9]+)?/.exec(src.substr(pos));
+    if (m) {
+        pos += m[0].length;
+        return parseFloat(m[0]);
+    }
+    m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.substr(pos));
+    if (m) {
+        pos += m[0].length;
+        if (typeof d[m[0]] !== 'number') {
+            throw 'Key ' + m[0] + ' is missing in the message';
+        }
+        return d[m[0]];
+    }
+    throw 'Unexpected input at ' + pos + ' in ' + src;
+}
+
+function term() {
+    var v = primary(), c;
+    for (;;) {
+        c = peek();
+        if (c === '*') { pos++; v *= primary(); }
+        else if (c === '/') { pos++; v /= primary(); }
+        else { return v; }
+    }
+}
+
+function expr() {
+    var v = term(), c;
+    for (;;) {
+        c = peek();
+        if (c === '+') { pos++; v += term(); }
+        else if (c === '-') { pos++; v -= term(); }
+        else { return v; }
+    }
+}
+
+var result = expr();
+if (peek() !== '') {
+    throw 'Unexpected input at ' + pos + ' in ' + src;
+}
+return result;"""
+
+
+def ha_filter(platform, dev_cla_regex, exclude=False):
+    """LLD filter: platform and device class (and a usable value template)."""
+    conds = [
+        {"macro": "{#PLATFORM}", "value": f"^{platform}$", "formulaid": "A"},
+    ]
+    if platform == "sensor":
+        conds.append({"macro": "{#EXPR}", "value": ".+", "formulaid": "B"})
+        conds.append({
+            "macro": "{#DEV_CLA}", "value": dev_cla_regex, "formulaid": "C",
+            **({"operator": "NOT_MATCHES_REGEX"} if exclude else {}),
+        })
+    return {"evaltype": "AND", "conditions": conds}
+
+
+def ha_sensor_prototype(key_prefix, component):
+    key = f"smartmaic.ha.{key_prefix}[{{#ID}}]"
+    return {
+        "uuid": make_uuid("item_prototype", key),
+        "name": "{#NAME}",
+        "type": "DEPENDENT",
+        "key": key,
+        "delay": "0",
+        "value_type": "FLOAT",
+        "units": "{#UNIT}",
+        "description": (
+            "Component {#ID} of the Home Assistant discovery config, "
+            "value template: {#EXPR}, state class: {#STATE_CLASS}."
+        ),
+        "preprocessing": [{"type": "JAVASCRIPT", "parameters": [HA_EXPR_SCRIPT]}],
+        "master_item": {"key": KEY_JSON},
+        "tags": tags(component=component, device_class="{#DEV_CLA}", ha_id="{#ID}"),
+    }
+
+
+def ha_rule(name, key, flt, item_prototypes, trigger_prototypes=(), description=""):
+    return {
+        "uuid": make_uuid("discovery_rule", key),
+        "name": name,
+        "type": "DEPENDENT",
+        "key": key,
+        "delay": "0",
+        "filter": flt,
+        "description": description,
+        "item_prototypes": item_prototypes,
+        **({"trigger_prototypes": list(trigger_prototypes)} if trigger_prototypes else {}),
+        "master_item": {"key": KEY_HA},
+        "preprocessing": [
+            {"type": "JAVASCRIPT", "parameters": [HA_LLD_SCRIPT]},
+            # Config is retained and rarely changes; rediscover at least daily
+            {"type": "DISCARD_UNCHANGED_HEARTBEAT", "parameters": ["1d"]},
+        ],
+    }
+
+
+def ha_trig_proto(name, expression, priority, *, description="", opdata="",
+                  depends=(), manual_close=False):
+    t = trig(name, expression, priority, description=description, opdata=opdata,
+             depends=depends, manual_close=manual_close)
+    t["uuid"] = make_uuid("trigger_prototype", name)
+    t["tags"] = t["tags"] + tags(ha_id="{#ID}")
+    return t
+
+
+def build_ha_rules():
+    rules = []
+
+    # Voltage sensors with loss/low/high triggers (macro context = component id)
+    v = ref("smartmaic.ha.voltage[{#ID}]")
+    loss_name = "smart-MAIC: {#NAME}: Voltage is lost"
+    loss_expr = f'last({v})<{{$SMARTMAIC.VOLTAGE.LOSS:"{{#ID}}"}}'
+    rules.append(ha_rule(
+        "Voltage sensors discovery", "smartmaic.ha.discovery.voltage",
+        ha_filter("sensor", "^voltage$"),
+        [ha_sensor_prototype("voltage", "voltage")],
+        [
+            ha_trig_proto(loss_name, loss_expr, "HIGH",
+                          description="Voltage dropped below {$SMARTMAIC.VOLTAGE.LOSS:\"{#ID}\"} V. "
+                                      "Set this macro with context to 0 for an unused channel.",
+                          opdata="Voltage: {ITEM.LASTVALUE1}"),
+            ha_trig_proto("smart-MAIC: {#NAME}: Low voltage",
+                          f'max({v},{{$SMARTMAIC.VOLTAGE.PERIOD}})<{{$SMARTMAIC.VOLTAGE.MIN:"{{#ID}}"}}',
+                          "WARNING",
+                          description="Voltage was below {$SMARTMAIC.VOLTAGE.MIN:\"{#ID}\"} V "
+                                      "during {$SMARTMAIC.VOLTAGE.PERIOD}.",
+                          opdata="Voltage: {ITEM.LASTVALUE1}",
+                          depends=[(loss_name, loss_expr)]),
+            ha_trig_proto("smart-MAIC: {#NAME}: High voltage",
+                          f'min({v},{{$SMARTMAIC.VOLTAGE.PERIOD}})>{{$SMARTMAIC.VOLTAGE.MAX:"{{#ID}}"}}',
+                          "AVERAGE",
+                          description="Voltage was above {$SMARTMAIC.VOLTAGE.MAX:\"{#ID}\"} V "
+                                      "during {$SMARTMAIC.VOLTAGE.PERIOD}.",
+                          opdata="Voltage: {ITEM.LASTVALUE1}"),
+        ],
+        description="Discovers voltage sensors (device class voltage) from the HA discovery config.",
+    ))
+
+    a = ref("smartmaic.ha.current[{#ID}]")
+    rules.append(ha_rule(
+        "Current sensors discovery", "smartmaic.ha.discovery.current",
+        ha_filter("sensor", "^current$"),
+        [ha_sensor_prototype("current", "current")],
+        [ha_trig_proto("smart-MAIC: {#NAME}: High current",
+                       f'min({a},{{$SMARTMAIC.CURRENT.PERIOD}})>{{$SMARTMAIC.CURRENT.MAX:"{{#ID}}"}}',
+                       "AVERAGE",
+                       description="Current was above {$SMARTMAIC.CURRENT.MAX:\"{#ID}\"} A "
+                                   "during {$SMARTMAIC.CURRENT.PERIOD}.",
+                       opdata="Current: {ITEM.LASTVALUE1}")],
+        description="Discovers current sensors (device class current).",
+    ))
+
+    w = ref("smartmaic.ha.power[{#ID}]")
+    rules.append(ha_rule(
+        "Power sensors discovery", "smartmaic.ha.discovery.power",
+        ha_filter("sensor", "^power$"),
+        [ha_sensor_prototype("power", "power")],
+        [ha_trig_proto("smart-MAIC: {#NAME}: Power is too high",
+                       f'min({w},{{$SMARTMAIC.CURRENT.PERIOD}})>{{$SMARTMAIC.POWER.MAX:"{{#ID}}"}}',
+                       "WARNING",
+                       description="Active power was above {$SMARTMAIC.POWER.MAX:\"{#ID}\"} W "
+                                   "during {$SMARTMAIC.CURRENT.PERIOD}.",
+                       opdata="Power: {ITEM.LASTVALUE1}")],
+        description="Discovers active power sensors (device class power).",
+    ))
+
+    rules.append(ha_rule(
+        "Other sensors discovery", "smartmaic.ha.discovery.sensor",
+        ha_filter("sensor", "^(voltage|current|power)$", exclude=True),
+        [ha_sensor_prototype("sensor", "sensor")],
+        description="Discovers all other sensors (energy, power factor, ...).",
+    ))
+
+    sw_key = ('mqtt.get["{$SMARTMAIC.MQTT.URL}","{#STAT_T}",'
+              '"{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]')
+    rules.append(ha_rule(
+        "Switches discovery", "smartmaic.ha.discovery.switch",
+        ha_filter("switch", None),
+        [{
+            "uuid": make_uuid("item_prototype", "switch"),
+            "name": "{#NAME} state",
+            "type": "ZABBIX_ACTIVE",
+            "key": sw_key,
+            "delay": "0",
+            "value_type": "UNSIGNED",
+            "description": "State of switch {#ID} from topic {#STAT_T} (1 - on, 0 - off).",
+            "valuemap": {"name": "smart-MAIC relay state"},
+            "preprocessing": [{
+                "type": "JAVASCRIPT",
+                "parameters": [
+                    "// Map Home Assistant state payloads to 1/0\n"
+                    "if (value === '{#STAT_ON}') {\n    return 1;\n}\n"
+                    "if (value === '{#STAT_OFF}') {\n    return 0;\n}\n"
+                    "throw 'Unknown switch state: ' + value;"
+                ],
+            }],
+            "tags": tags(component="relay", ha_id="{#ID}"),
+        }],
+        [ha_trig_proto("smart-MAIC: {#NAME} state has changed",
+                       f"change({ref(sw_key)})<>0", "INFO",
+                       description="The switch was turned on or off.",
+                       opdata="Current state: {ITEM.LASTVALUE1}",
+                       manual_close=True)],
+        description="Discovers switches (relays) and subscribes to their state topics.",
+    ))
+    return rules
+
+
+HA_MACROS = [m for m in MACROS if m[0] != "{$SMARTMAIC.TEMP.MAX}"] + [
+    ('{$SMARTMAIC.CURRENT.MAX:"AT"}', "96",
+     "Threshold for the total current sensor (AT), A.",
+     "TEXT", SECTION_THRESH, "Max total current, A"),
+]
+
+HA_DESCRIPTION = """\
+smart-MAIC energy meters over MQTT, items discovered from the Home Assistant discovery config.
+
+Reads homeassistant/device/smart-maic/<sn>/config and creates items for every announced
+component (sensors and switches) with their names and units. Value templates like
+{{value_json.PF1*100}} or sums for totals are evaluated by Zabbix preprocessing.
+Values are taken from smart-maic/<sn>/JSON, availability from smart-maic/<sn>/availability.
+
+Requires Zabbix agent 2 with the MQTT plugin; all MQTT items are active checks.
+Do not link together with the static "smart-MAIC D103 by MQTT" template (same keys).
+Source: https://github.com/ujin77/smart-maic-zabbix"""
+
+
+def build_ha(version: str) -> dict:
+    cfg = VERSIONS[version]
+    _CTX["template"] = TEMPLATE_HA
+    keep_static = {KEY_JSON, KEY_AVAIL, KEY_HA} | {
+        f"smartmaic.device.{k}" for k in ("name", "manufacturer", "model", "serial", "hw",
+                                         "components")
+    }
+    items = [i for i in build_items() if i["key"] in keep_static]
+    keep_triggers = ("smart-MAIC: Device is offline",
+                     "smart-MAIC: No telemetry for {$SMARTMAIC.NODATA.TIMEOUT}")
+    triggers = [t for t in build_triggers() if t["name"] in keep_triggers]
+
+    tpl = {
+        "uuid": make_uuid("template"),
+        "template": TEMPLATE_HA,
+        "name": TEMPLATE_HA,
+        "description": HA_DESCRIPTION,
+    }
+    if cfg["wizard"]:
+        tpl["wizard_ready"] = "YES"
+        tpl["readme"] = (
+            "Set the device serial number and the MQTT broker URL. Items are created "
+            "automatically from the Home Assistant discovery config of the device."
+        )
+    tpl.update({
+        "vendor": {"name": "smart-MAIC community", "version": cfg["vendor"]},
+        "groups": [{"name": GROUP}],
+        "items": items,
+        "discovery_rules": build_ha_rules(),
+        "tags": [{"tag": "class", "value": "power"}, {"tag": "target", "value": "smart-maic"}],
+        "macros": build_macros(cfg["wizard"], HA_MACROS),
+        "valuemaps": [{
+            "uuid": make_uuid("valuemap", "relay"),
+            "name": "smart-MAIC relay state",
+            "mappings": [
+                {"value": "0", "newvalue": "Off"},
+                {"value": "1", "newvalue": "On"},
+            ],
+        }],
+    })
+    return {
+        "zabbix_export": {
+            "version": version,
+            "template_groups": [{"uuid": GROUP_UUID, "name": GROUP}],
+            "templates": [tpl],
+            "triggers": triggers,
         }
     }
 
@@ -667,11 +1030,13 @@ def main() -> None:
                         default=Path(__file__).resolve().parent.parent / "templates")
     args = parser.parse_args()
     for version in VERSIONS:
-        path = args.out / version / "template_smart_maic_mqtt.yaml"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(yaml.dump(build(version), Dumper=_Dumper, sort_keys=False,
-                                  allow_unicode=True, width=1000))
-        print(f"written {path}")
+        for name, builder in (("template_smart_maic_mqtt.yaml", build),
+                              ("template_smart_maic_mqtt_ha.yaml", build_ha)):
+            path = args.out / version / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(yaml.dump(builder(version), Dumper=_Dumper, sort_keys=False,
+                                      allow_unicode=True, width=1000))
+            print(f"written {path}")
 
 
 if __name__ == "__main__":

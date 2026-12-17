@@ -40,6 +40,7 @@ def main() -> None:
         "items": {**rule, "deleteMissing": True},
         "triggers": {**rule, "deleteMissing": True},
         "graphs": {**rule, "deleteMissing": True},
+        "discoveryRules": {**rule, "deleteMissing": True},
         "templateDashboards": {**rule, "deleteMissing": True},
         "valueMaps": {**rule, "deleteMissing": True},
     }
