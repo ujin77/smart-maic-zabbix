@@ -42,11 +42,11 @@ Agent 2 підписується на топіки і передає кожне 
    `Hostname` приймає список через кому.
    ```ini
    ServerActive=zabbix.example.lan
-   Hostname=smartmaic-1828719796
+   Hostname=smartmaic-meter1
    ```
 3. **Хост у Zabbix** з ім'ям, яке збігається з `Hostname` агента (інтерфейс не
    потрібен), прив'язати шаблон і задати макроси:
-   - `{$SMARTMAIC.SN}` — серійний номер пристрою, наприклад `1828719796`;
+   - `{$SMARTMAIC.SN}` — серійний номер пристрою, наприклад `1234567890`;
    - `{$SMARTMAIC.MQTT.URL}` — брокер з погляду агента: `tcp://mqtt.lan:1883`,
      `tls://mqtt.lan:8883` або `ws://...`;
    - `{$SMARTMAIC.MQTT.USER}` / `{$SMARTMAIC.MQTT.PASSWORD}`, якщо брокер вимагає
