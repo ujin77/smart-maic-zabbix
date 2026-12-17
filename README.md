@@ -4,18 +4,18 @@
 публікують телеметрію в MQTT. Дані збирає **Zabbix agent 2** через вбудований
 MQTT-плагін (`mqtt.get`).
 
-Є два шаблони, тобто два режими роботи:
+Підтримується **Zabbix 8.0 і новіші**. Є два шаблони, тобто два режими роботи:
 
-| Шаблон | Як з'являються елементи | Zabbix 7.0 | Zabbix 8.0 |
-|--------|------------------------|-----------|-----------|
-| `smart-MAIC D103 by MQTT` | статичний набір для D103 (3 фази, температура, енергія за день і місяць, графіки, дашборд) | [файл](templates/7.0/template_smart_maic_mqtt.yaml) | [файл](templates/8.0/template_smart_maic_mqtt.yaml) |
-| `smart-MAIC by MQTT Home Assistant discovery` | автоматично з discovery-конфігу Home Assistant, тому підходить і для інших моделей | [файл](templates/7.0/template_smart_maic_mqtt_ha.yaml) | [файл](templates/8.0/template_smart_maic_mqtt_ha.yaml) |
+| Шаблон | Як з'являються елементи | Файл |
+|--------|------------------------|------|
+| `smart-MAIC D103 by MQTT` | статичний набір для D103 (3 фази, температура, енергія за день і місяць, графіки, дашборд) | [template_smart_maic_mqtt.yaml](templates/8.0/template_smart_maic_mqtt.yaml) |
+| `smart-MAIC by MQTT Home Assistant discovery` | автоматично з discovery-конфігу Home Assistant, тому підходить і для інших моделей | [template_smart_maic_mqtt_ha.yaml](templates/8.0/template_smart_maic_mqtt_ha.yaml) |
 
 На один хост прив'язуйте **лише один** із них: у них однакові ключі MQTT-елементів.
 
-Усі файли перевірено імпортом у Zabbix 7.0.32 і 8.0.0 та наскрізним тестом
-(mosquitto з авторизацією → agent 2 → server). Версія 8.0 додатково готова до
-Host Wizard (`wizard_ready`, підписи й секції макросів).
+Шаблони перевірено імпортом у Zabbix 8.0.0 та наскрізним тестом (mosquitto з
+авторизацією → agent 2 → server). Вони готові до Host Wizard (`wizard_ready`,
+підписи й секції макросів).
 
 ## Як це працює
 
@@ -33,9 +33,8 @@ Agent 2 підписується на топіки і передає кожне 
 
 ## Встановлення
 
-1. **Імпорт шаблону**: *Data collection → Templates → Import*, вибрати файл для своєї
-   версії Zabbix. Шаблон з'явиться в групі `Templates/Power` під назвою
-   `smart-MAIC D103 by MQTT`.
+1. **Імпорт шаблону**: *Data collection → Templates → Import*, вибрати файл потрібного
+   режиму. Шаблон з'явиться в групі `Templates/Power`.
 2. **Zabbix agent 2**, який має доступ до брокера. MQTT-плагін вбудований, окремо
    ставити не треба. Плагін працює **лише в активних перевірках**, тому в конфігурації
    агента потрібні `ServerActive` та `Hostname`. Агент може стояти будь-де, наприклад
@@ -55,12 +54,33 @@ Agent 2 підписується на топіки і передає кожне 
 
    Для TLS з власним CA сертифікати задаються в конфігурації плагіна агента
    (`Plugins.MQTT.Default.TLSCAFile` тощо), див.
-   [документацію MQTT-плагіна](https://www.zabbix.com/documentation/7.0/en/manual/appendix/config/zabbix_agent2_plugins/mqtt_plugin).
+   [документацію MQTT-плагіна](https://www.zabbix.com/documentation/8.0/en/manual/appendix/config/zabbix_agent2_plugins/mqtt_plugin).
+
+## Відсутність даних і живлення
+
+Лічильник живиться від мережі, тому якщо від нього немає повідомлень, найімовірніше
+зникло живлення взагалі.
+
+- **Data available** (`smartmaic.data.available`) — 1, якщо за останні
+  `{$SMARTMAIC.NODATA.TIMEOUT}` (2 хв) прийшло хоча б одне повідомлення в
+  `.../JSON`, інакше 0. Перераховується кожні `{$SMARTMAIC.UPDATE.INTERVAL}` (30 с).
+  З нього малюється графік **Data availability** (є в обох шаблонах і на дашборді).
+- **Напруга, струм, потужність, PF і суми** стають 0, коли даних немає. Для цього
+  значення з MQTT спочатку потрапляє в службовий елемент `... (raw)`
+  (`smartmaic.raw.voltage[1]` тощо), а видимий елемент обчислюється кожні
+  `{$SMARTMAIC.UPDATE.INTERVAL}` як «останнє raw-значення × Data available». Через
+  це графіки цих елементів мають крок 30 с, а не кожне повідомлення.
+- **Лічильники енергії (Wh) і температура не обнуляються**: лічильник, що впав до 0,
+  зламав би енергію за день і за місяць.
+- Тригер **No data from the meter (power outage?)** (High) спрацьовує, коли
+  Data available = 0. Тригери напруги в цей час не спрацьовують, тож при відключенні
+  приходить одна проблема, а не по одній на фазу.
 
 ## Що збирається
 
 | Елемент | Ключ | Одиниці |
 |---------|------|---------|
+| Data available | `smartmaic.data.available` | 1/0, див. розділ вище |
 | Phase N: Voltage | `smartmaic.voltage[N]` | V |
 | Phase N: Current | `smartmaic.current[N]` | A |
 | Phase N: Active power | `smartmaic.power[N]` | W |
@@ -87,17 +107,17 @@ Model, Serial number A, Hardware), тож якщо ввімкнути на хо�
 воно приходить одразу після підписки агента, а далі лише коли пристрій його
 перепублікує.
 
-Також є 5 графіків (напруга, струм, потужність, коефіцієнт потужності, лічильники
-енергії) і дашборд шаблону **smart-MAIC overview**.
+Також є 6 графіків (напруга, струм, потужність, коефіцієнт потужності, лічильники
+енергії, доступність даних) і дашборд шаблону **smart-MAIC overview**.
 
 ## Тригери
 
 | Тригер | Важливість | Умова |
 |--------|-----------|-------|
 | Device is offline | High | у топіку availability `offline` |
-| No telemetry for `{$SMARTMAIC.NODATA.TIMEOUT}` | Average | немає повідомлень у `.../JSON` (залежить від *offline*) |
-| Phase N: Voltage is lost | High | напруга < `{$SMARTMAIC.VOLTAGE.LOSS}` |
-| Phase N: Low voltage | Warning | весь `{$SMARTMAIC.VOLTAGE.PERIOD}` нижче `{$SMARTMAIC.VOLTAGE.MIN}` (залежить від *lost*) |
+| No data from the meter for `{$SMARTMAIC.NODATA.TIMEOUT}` (power outage?) | High | Data available = 0 (залежить від *offline*) |
+| Phase N: Voltage is lost | High | напруга < `{$SMARTMAIC.VOLTAGE.LOSS}`, поки дані є |
+| Phase N: Low voltage | Warning | весь `{$SMARTMAIC.VOLTAGE.PERIOD}` нижче `{$SMARTMAIC.VOLTAGE.MIN}`, поки дані є (залежить від *lost*) |
 | Phase N: High voltage | Average | весь період вище `{$SMARTMAIC.VOLTAGE.MAX}` |
 | Phase N: High current | Average | весь `{$SMARTMAIC.CURRENT.PERIOD}` вище `{$SMARTMAIC.CURRENT.MAX}` |
 | Total power is too high | Warning | сумарна потужність вище `{$SMARTMAIC.POWER.MAX}` |
@@ -114,7 +134,8 @@ Model, Serial number A, Hardware), тож якщо ввімкнути на хо�
 | `{$SMARTMAIC.MQTT.TOPIC.PREFIX}` | `smart-maic` | префікс топіків |
 | `{$SMARTMAIC.HA.PREFIX}` | `homeassistant` | префікс Home Assistant discovery |
 | `{$SMARTMAIC.SN}` | | серійний номер (обов'язково) |
-| `{$SMARTMAIC.NODATA.TIMEOUT}` | `5m` | час без телеметрії |
+| `{$SMARTMAIC.NODATA.TIMEOUT}` | `2m` | час без телеметрії, після якого заміри стають 0 |
+| `{$SMARTMAIC.UPDATE.INTERVAL}` | `30s` | як часто перераховуються заміри й Data available |
 | `{$SMARTMAIC.VOLTAGE.MIN}` | `207` | нижня межа напруги, V (230 V −10%) |
 | `{$SMARTMAIC.VOLTAGE.MAX}` | `253` | верхня межа напруги, V (230 V +10%) |
 | `{$SMARTMAIC.VOLTAGE.LOSS}` | `50` | нижче цього фаза вважається відсутньою, V |
@@ -151,23 +172,27 @@ Model, Serial number A, Hardware), тож якщо ввімкнути на хо�
   | Voltage sensors discovery | `voltage` | втрата фази, низька й висока напруга |
   | Current sensors discovery | `current` | великий струм |
   | Power sensors discovery | `power` | велика потужність |
-  | Other sensors discovery | решта сенсорів (енергія, PF, ...) | немає |
+  | Other measurements discovery | інші сенсори зі `stat_cla: measurement` (PF, ...) | немає |
+  | Counters discovery | решта сенсорів (енергія, `total_increasing`) | немає, не обнуляються |
   | Switches discovery | `switch` | зміна стану (підписка на `stat_t` перемикача) |
 
 - Контекст порогових макросів тут дорівнює **ідентифікатору компонента** з конфігу:
   `{$SMARTMAIC.VOLTAGE.MIN:"V2"}`, `{$SMARTMAIC.CURRENT.MAX:"AT"}`,
   `{$SMARTMAIC.POWER.MAX:"WT"}`. Для загального струму `AT` у шаблоні вже задано
   `{$SMARTMAIC.CURRENT.MAX:"AT"} = 96`.
-- Метадані пристрою (назва, модель, серійний номер, залізо) та тригери *offline* і
-  *no telemetry* такі самі, як у статичному шаблоні.
-- Графіків і дашборду в цьому шаблоні немає: набір елементів заздалегідь невідомий.
+- Вимірювання (усе, крім лічильників) так само обнуляються без даних: для кожного
+  створюється пара `smartmaic.ha.raw.<тип>[<id>]` і `smartmaic.ha.<тип>[<id>]`.
+- Метадані пристрою (назва, модель, серійний номер, залізо), Data available з
+  графіком і тригери *offline* та *no data* такі самі, як у статичному шаблоні.
+- Інших графіків і дашборду в цьому шаблоні немає: набір елементів заздалегідь
+  невідомий.
 
 Конфіг retained, тому агент отримує його одразу після підписки, а виявлення
 повторюється, коли конфіг змінюється, і щонайменше раз на добу.
 
 ## Розробка
 
-Обидва YAML-файли генеруються з одного джерела, тому вручну їх краще не правити:
+Усі YAML-файли генеруються з одного джерела, тому вручну їх краще не правити:
 
 ```bash
 pip install pyyaml
@@ -181,6 +206,6 @@ UUID детерміновані: повторна генерація їх не �
 
 ```bash
 ZBX_USER=Admin ZBX_PASSWORD=zabbix \
-  python3 tools/zbx_import.py http://zabbix.lan templates/7.0/template_smart_maic_mqtt.yaml
+  python3 tools/zbx_import.py http://zabbix.lan templates/8.0/template_smart_maic_mqtt.yaml
 # or with an API token: ZBX_TOKEN=... python3 tools/zbx_import.py ...
 ```

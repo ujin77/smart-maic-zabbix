@@ -167,6 +167,88 @@ def js_sum_item(name, key, fields, units, component, description=""):
     }
 
 
+# Measurements that must read 0 when the meter sends nothing (power outage):
+# the value from MQTT goes to a "raw" dependent item, the visible item is a
+# calculated one: last raw value multiplied by "was there any data recently".
+ZERO_FILL_KEYS = (
+    [f"smartmaic.{m}[{p}]" for m in ("voltage", "current", "power", "pf") for p in PHASES]
+    + ["smartmaic.current.total", "smartmaic.power.total"]
+)
+DATA_PRESENT = f"(count(//{KEY_JSON},{{$SMARTMAIC.NODATA.TIMEOUT}})>0)"
+ZERO_FILL_NOTE = (
+    " Becomes 0 when no telemetry arrives for {$SMARTMAIC.NODATA.TIMEOUT}; "
+    "recalculated every {$SMARTMAIC.UPDATE.INTERVAL}."
+)
+
+
+def raw_key(key: str) -> str:
+    """smartmaic.ha.voltage[1] -> smartmaic.ha.raw.voltage[1]"""
+    if "[" in key:
+        base, params = key.split("[", 1)
+        prefix, _, name = base.rpartition(".")
+        return f"{prefix}.raw.{name}[{params}"
+    prefix, _, name = key.rpartition(".")
+    return f"{prefix}.raw.{name}"
+
+
+def zero_fill(item: dict, prototype: bool = False) -> list[dict]:
+    """Split a dependent item into a raw item and a zero-filled calculated one."""
+    kind = "item_prototype" if prototype else "item"
+    raw = dict(item)
+    raw.update({
+        "uuid": make_uuid(kind, "raw", item["key"]),
+        "name": f"{item['name']} (raw)",
+        "key": raw_key(item["key"]),
+        # Long enough for last() after a long outage
+        "history": "31d",
+        "trends": "0",
+        "description": "Last value received from MQTT, used by the item "
+                       f"{item['key']}.",
+        "tags": [t for t in item["tags"] if t["tag"] != "component"] + tags(component="raw"),
+    })
+    calc = {
+        "uuid": item["uuid"],
+        "name": item["name"],
+        "type": "CALCULATED",
+        "key": item["key"],
+        "delay": "{$SMARTMAIC.UPDATE.INTERVAL}",
+        "value_type": "FLOAT",
+        "units": item.get("units", ""),
+        "params": f"last(//{raw['key']})*{DATA_PRESENT}",
+        "description": (item.get("description") or "").strip() + ZERO_FILL_NOTE,
+        "tags": item["tags"],
+    }
+    calc["description"] = calc["description"].strip()
+    return [raw, calc]
+
+
+def apply_zero_fill(items: list[dict]) -> list[dict]:
+    out = []
+    for it in items:
+        out += zero_fill(it) if it["key"] in ZERO_FILL_KEYS else [it]
+    return out
+
+
+def data_available_item() -> dict:
+    return {
+        "uuid": make_uuid("item", "data.available"),
+        "name": "Data available",
+        "type": "CALCULATED",
+        "key": "smartmaic.data.available",
+        "delay": "{$SMARTMAIC.UPDATE.INTERVAL}",
+        "value_type": "UNSIGNED",
+        "params": DATA_PRESENT,
+        "description": (
+            "1 if the meter published telemetry during the last "
+            "{$SMARTMAIC.NODATA.TIMEOUT}, otherwise 0. The meter is powered from the "
+            "line, so 0 usually means there is no power at all. Use it for an "
+            "availability graph."
+        ),
+        "valuemap": {"name": "smart-MAIC data availability"},
+        "tags": tags(component="health"),
+    }
+
+
 def build_items():
     items = [
         {
@@ -248,6 +330,7 @@ def build_items():
                          "Comma separated list of components (sensors and switches) "
                          "announced in the discovery config."
                      )),
+        data_available_item(),
         jsonpath_item("Device temperature", "smartmaic.temperature", "$.Temp", "°C",
                       "temperature",
                       description="Internal temperature of the device (Temp key of the JSON)."),
@@ -313,7 +396,7 @@ def build_items():
             "tags": tags(component="energy", phase="total"),
         },
     ]
-    return items
+    return apply_zero_fill(items)
 
 
 # --------------------------------------------------------------------------
@@ -342,6 +425,18 @@ def trig(name, expression, priority, *, description="", opdata="", depends=(),
     return {k: v for k, v in t.items() if v != ""}
 
 
+NODATA_NAME = "smart-MAIC: No data from the meter for {$SMARTMAIC.NODATA.TIMEOUT} (power outage?)"
+
+
+def NODATA_EXPR() -> str:  # noqa: N802 - depends on the template being built
+    return f"last({ref('smartmaic.data.available')})=0"
+
+
+def DATA_OK() -> str:  # noqa: N802
+    """Measurements read 0 without data; voltage triggers must not fire then."""
+    return f"last({ref('smartmaic.data.available')})=1"
+
+
 def build_triggers():
     out = []
 
@@ -353,12 +448,11 @@ def build_triggers():
                     "(usually the broker sends the last will when the device disconnects).",
     ))
 
-    nodata_name = "smart-MAIC: No telemetry for {$SMARTMAIC.NODATA.TIMEOUT}"
-    nodata_expr = f"nodata({ref(KEY_JSON)},{{$SMARTMAIC.NODATA.TIMEOUT}})=1"
     out.append(trig(
-        nodata_name, nodata_expr, "AVERAGE",
-        description="No messages in the JSON telemetry topic. Check the device, the broker "
-                    "and that Zabbix agent 2 active checks are working.",
+        NODATA_NAME, NODATA_EXPR(), "HIGH",
+        description="The meter has not published telemetry for {$SMARTMAIC.NODATA.TIMEOUT}. "
+                    "It is powered from the line, so most likely there is no power at all. "
+                    "Otherwise check the device, the broker and Zabbix agent 2 active checks.",
         depends=[(offline_name, offline_expr)],
     ))
 
@@ -367,7 +461,7 @@ def build_triggers():
         a = ref(f"smartmaic.current[{p}]")
         ctx = f':"{p}"'
         loss_name = f"smart-MAIC: Phase {p}: Voltage is lost"
-        loss_expr = f"last({v})<{{$SMARTMAIC.VOLTAGE.LOSS{ctx}}}"
+        loss_expr = f"last({v})<{{$SMARTMAIC.VOLTAGE.LOSS{ctx}}} and {DATA_OK()}"
         out.append(trig(
             loss_name, loss_expr, "HIGH",
             description=f"Voltage on phase {p} dropped below {{$SMARTMAIC.VOLTAGE.LOSS{ctx}}} V. "
@@ -378,7 +472,7 @@ def build_triggers():
         ))
         out.append(trig(
             f"smart-MAIC: Phase {p}: Low voltage",
-            f"max({v},{{$SMARTMAIC.VOLTAGE.PERIOD}})<{{$SMARTMAIC.VOLTAGE.MIN{ctx}}}",
+            f"max({v},{{$SMARTMAIC.VOLTAGE.PERIOD}})<{{$SMARTMAIC.VOLTAGE.MIN{ctx}}} and {DATA_OK()}",
             "WARNING",
             description=f"Voltage on phase {p} was below {{$SMARTMAIC.VOLTAGE.MIN{ctx}}} V "
                         "during {$SMARTMAIC.VOLTAGE.PERIOD}.",
@@ -440,20 +534,32 @@ def build_triggers():
 PHASE_COLORS = {1: "F4B400", 2: "4CAF50", 3: "E53935", "total": "1A73E8"}
 
 
-def graph(name, keys, *, ymin_zero=True):
+def graph(name, keys, *, ymin_zero=True, ymax=None, drawtype=None, height=None):
     g = {
         "uuid": make_uuid("graph", name),
         "name": name,
-        "graph_items": [],
     }
+    if height:
+        g["height"] = str(height)
     if not ymin_zero:
         g["ymin_type_1"] = "CALCULATED"
+    if ymax is not None:
+        g["yaxismax"] = str(ymax)
+        g["ymax_type_1"] = "FIXED"
+    g["graph_items"] = []
     for i, (key, color) in enumerate(keys):
-        gi = {"color": color, "item": {"host": TEMPLATE, "key": key}}
+        gi = {"color": color, "item": {"host": _CTX["template"], "key": key}}
+        if drawtype:
+            gi["drawtype"] = drawtype
         if i:
             gi["sortorder"] = str(i)
         g["graph_items"].append(gi)
     return g
+
+
+def availability_graph():
+    return graph("smart-MAIC: Data availability", [("smartmaic.data.available", "4CAF50")],
+                 ymax=1, drawtype="FILLED_REGION", height=120)
 
 
 def build_graphs():
@@ -469,6 +575,7 @@ def build_graphs():
         graph("smart-MAIC: Active power", per_phase("smartmaic.power", "smartmaic.power.total")),
         graph("smart-MAIC: Power factor", per_phase("smartmaic.pf")),
         graph("smart-MAIC: Energy counters", per_phase("smartmaic.energy", "smartmaic.energy.total")),
+        availability_graph(),
     ]
 
 
@@ -506,6 +613,7 @@ def build_dashboard():
         graph_widget("smart-MAIC: Active power", 36, 3),
         graph_widget("smart-MAIC: Current", 0, 8),
         graph_widget("smart-MAIC: Power factor", 36, 8),
+        graph_widget("smart-MAIC: Data availability", 0, 13, w=72, h=3),
     ]
     return [{
         "uuid": make_uuid("dashboard", "overview"),
@@ -538,9 +646,12 @@ MACROS = [
     ("{$SMARTMAIC.SN}", "",
      "Device serial number, the middle part of the topic (smart-maic/<sn>/JSON).",
      "TEXT", SECTION_CONN, "Device serial number"),
-    ("{$SMARTMAIC.NODATA.TIMEOUT}", "5m",
-     "Time without telemetry after which a problem is raised.",
+    ("{$SMARTMAIC.NODATA.TIMEOUT}", "2m",
+     "Time without telemetry after which measurements become 0 and a problem is raised.",
      "TEXT", SECTION_THRESH, "No data timeout"),
+    ("{$SMARTMAIC.UPDATE.INTERVAL}", "30s",
+     "How often measurements and data availability are recalculated.",
+     "TEXT", SECTION_THRESH, "Update interval"),
     ("{$SMARTMAIC.VOLTAGE.MIN}", "207",
      "Low voltage threshold, V (230 V -10%). Use context for a phase: {$SMARTMAIC.VOLTAGE.MIN:\"2\"}.",
      "TEXT", SECTION_THRESH, "Low voltage, V"),
@@ -611,7 +722,6 @@ Source: https://github.com/ujin77/smart-maic-zabbix"""
 
 VERSIONS = {
     # export version -> template vendor version, Host Wizard support
-    "7.0": {"vendor": "7.0-1", "wizard": False},
     "8.0": {"vendor": "8.0-1", "wizard": True},
 }
 
@@ -645,6 +755,13 @@ def build(version: str) -> dict:
             "mappings": [
                 {"value": "0", "newvalue": "Off"},
                 {"value": "1", "newvalue": "On"},
+            ],
+        }, {
+            "uuid": make_uuid("valuemap", "data"),
+            "name": "smart-MAIC data availability",
+            "mappings": [
+                {"value": "0", "newvalue": "No data"},
+                {"value": "1", "newvalue": "Available"},
             ],
         }],
     })
@@ -774,8 +891,12 @@ if (peek() !== '') {
 return result;"""
 
 
-def ha_filter(platform, dev_cla_regex, exclude=False):
-    """LLD filter: platform and device class (and a usable value template)."""
+def ha_filter(platform, dev_cla_regex, exclude=False, measurement=None):
+    """LLD filter: platform, device class, usable value template and state class.
+
+    measurement: None - any state class, True - only "measurement",
+    False - anything else (counters such as total_increasing).
+    """
     conds = [
         {"macro": "{#PLATFORM}", "value": f"^{platform}$", "formulaid": "A"},
     ]
@@ -785,12 +906,18 @@ def ha_filter(platform, dev_cla_regex, exclude=False):
             "macro": "{#DEV_CLA}", "value": dev_cla_regex, "formulaid": "C",
             **({"operator": "NOT_MATCHES_REGEX"} if exclude else {}),
         })
+        if measurement is not None:
+            conds.append({
+                "macro": "{#STATE_CLASS}", "value": "^measurement$", "formulaid": "D",
+                **({} if measurement else {"operator": "NOT_MATCHES_REGEX"}),
+            })
     return {"evaltype": "AND", "conditions": conds}
 
 
-def ha_sensor_prototype(key_prefix, component):
+def ha_sensor_prototype(key_prefix, component, zero=True):
+    """Sensor item prototype; with zero=True it reads 0 when there is no data."""
     key = f"smartmaic.ha.{key_prefix}[{{#ID}}]"
-    return {
+    item = {
         "uuid": make_uuid("item_prototype", key),
         "name": "{#NAME}",
         "type": "DEPENDENT",
@@ -806,6 +933,7 @@ def ha_sensor_prototype(key_prefix, component):
         "master_item": {"key": KEY_JSON},
         "tags": tags(component=component, device_class="{#DEV_CLA}", ha_id="{#ID}"),
     }
+    return zero_fill(item, prototype=True) if zero else [item]
 
 
 def ha_rule(name, key, flt, item_prototypes, trigger_prototypes=(), description=""):
@@ -843,18 +971,18 @@ def build_ha_rules():
     # Voltage sensors with loss/low/high triggers (macro context = component id)
     v = ref("smartmaic.ha.voltage[{#ID}]")
     loss_name = "smart-MAIC: {#NAME}: Voltage is lost"
-    loss_expr = f'last({v})<{{$SMARTMAIC.VOLTAGE.LOSS:"{{#ID}}"}}'
+    loss_expr = f'last({v})<{{$SMARTMAIC.VOLTAGE.LOSS:"{{#ID}}"}} and {DATA_OK()}'
     rules.append(ha_rule(
         "Voltage sensors discovery", "smartmaic.ha.discovery.voltage",
         ha_filter("sensor", "^voltage$"),
-        [ha_sensor_prototype("voltage", "voltage")],
+        ha_sensor_prototype("voltage", "voltage"),
         [
             ha_trig_proto(loss_name, loss_expr, "HIGH",
                           description="Voltage dropped below {$SMARTMAIC.VOLTAGE.LOSS:\"{#ID}\"} V. "
                                       "Set this macro with context to 0 for an unused channel.",
                           opdata="Voltage: {ITEM.LASTVALUE1}"),
             ha_trig_proto("smart-MAIC: {#NAME}: Low voltage",
-                          f'max({v},{{$SMARTMAIC.VOLTAGE.PERIOD}})<{{$SMARTMAIC.VOLTAGE.MIN:"{{#ID}}"}}',
+                          f'max({v},{{$SMARTMAIC.VOLTAGE.PERIOD}})<{{$SMARTMAIC.VOLTAGE.MIN:"{{#ID}}"}} and {DATA_OK()}',
                           "WARNING",
                           description="Voltage was below {$SMARTMAIC.VOLTAGE.MIN:\"{#ID}\"} V "
                                       "during {$SMARTMAIC.VOLTAGE.PERIOD}.",
@@ -874,7 +1002,7 @@ def build_ha_rules():
     rules.append(ha_rule(
         "Current sensors discovery", "smartmaic.ha.discovery.current",
         ha_filter("sensor", "^current$"),
-        [ha_sensor_prototype("current", "current")],
+        ha_sensor_prototype("current", "current"),
         [ha_trig_proto("smart-MAIC: {#NAME}: High current",
                        f'min({a},{{$SMARTMAIC.CURRENT.PERIOD}})>{{$SMARTMAIC.CURRENT.MAX:"{{#ID}}"}}',
                        "AVERAGE",
@@ -888,7 +1016,7 @@ def build_ha_rules():
     rules.append(ha_rule(
         "Power sensors discovery", "smartmaic.ha.discovery.power",
         ha_filter("sensor", "^power$"),
-        [ha_sensor_prototype("power", "power")],
+        ha_sensor_prototype("power", "power"),
         [ha_trig_proto("smart-MAIC: {#NAME}: Power is too high",
                        f'min({w},{{$SMARTMAIC.CURRENT.PERIOD}})>{{$SMARTMAIC.POWER.MAX:"{{#ID}}"}}',
                        "WARNING",
@@ -899,10 +1027,18 @@ def build_ha_rules():
     ))
 
     rules.append(ha_rule(
-        "Other sensors discovery", "smartmaic.ha.discovery.sensor",
-        ha_filter("sensor", "^(voltage|current|power)$", exclude=True),
-        [ha_sensor_prototype("sensor", "sensor")],
-        description="Discovers all other sensors (energy, power factor, ...).",
+        "Other measurements discovery", "smartmaic.ha.discovery.sensor",
+        ha_filter("sensor", "^(voltage|current|power)$", exclude=True, measurement=True),
+        ha_sensor_prototype("sensor", "sensor"),
+        description="Discovers other sensors with state class measurement (power factor, ...).",
+    ))
+
+    rules.append(ha_rule(
+        "Counters discovery", "smartmaic.ha.discovery.counter",
+        ha_filter("sensor", "^(voltage|current|power)$", exclude=True, measurement=False),
+        ha_sensor_prototype("counter", "counter", zero=False),
+        description="Discovers counters (energy, state class total_increasing); "
+                    "they keep the last value when there is no data.",
     ))
 
     sw_key = ('mqtt.get["{$SMARTMAIC.MQTT.URL}","{#STAT_T}",'
@@ -962,13 +1098,12 @@ Source: https://github.com/ujin77/smart-maic-zabbix"""
 def build_ha(version: str) -> dict:
     cfg = VERSIONS[version]
     _CTX["template"] = TEMPLATE_HA
-    keep_static = {KEY_JSON, KEY_AVAIL, KEY_HA} | {
+    keep_static = {KEY_JSON, KEY_AVAIL, KEY_HA, "smartmaic.data.available"} | {
         f"smartmaic.device.{k}" for k in ("name", "manufacturer", "model", "serial", "hw",
                                          "components")
     }
     items = [i for i in build_items() if i["key"] in keep_static]
-    keep_triggers = ("smart-MAIC: Device is offline",
-                     "smart-MAIC: No telemetry for {$SMARTMAIC.NODATA.TIMEOUT}")
+    keep_triggers = ("smart-MAIC: Device is offline", NODATA_NAME)
     triggers = [t for t in build_triggers() if t["name"] in keep_triggers]
 
     tpl = {
@@ -997,6 +1132,13 @@ def build_ha(version: str) -> dict:
                 {"value": "0", "newvalue": "Off"},
                 {"value": "1", "newvalue": "On"},
             ],
+        }, {
+            "uuid": make_uuid("valuemap", "data"),
+            "name": "smart-MAIC data availability",
+            "mappings": [
+                {"value": "0", "newvalue": "No data"},
+                {"value": "1", "newvalue": "Available"},
+            ],
         }],
     })
     return {
@@ -1005,6 +1147,7 @@ def build_ha(version: str) -> dict:
             "template_groups": [{"uuid": GROUP_UUID, "name": GROUP}],
             "templates": [tpl],
             "triggers": triggers,
+            "graphs": [availability_graph()],
         }
     }
 

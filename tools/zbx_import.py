@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Import a template file into Zabbix via the JSON-RPC API (for testing).
 
-    python3 tools/zbx_import.py http://localhost:8080 templates/7.0/template_smart_maic_mqtt.yaml
+    python3 tools/zbx_import.py http://localhost:8080 templates/8.0/template_smart_maic_mqtt.yaml
 
 Credentials: ZBX_USER / ZBX_PASSWORD env vars (default Admin/zabbix) or ZBX_TOKEN.
 """
