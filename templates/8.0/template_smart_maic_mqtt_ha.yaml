@@ -1321,6 +1321,151 @@ zabbix_export:
         priority: '16'
         section_name: Thresholds
         label: Max total current, A
+    dashboards:
+    - uuid: b8b9b8bc051147adb567208aa3967bed
+      name: smart-MAIC overview
+      pages:
+      - widgets:
+        - type: svggraph
+          name: Voltage
+          x: '0'
+          y: '0'
+          width: '36'
+          height: '5'
+          fields:
+          - type: STRING
+            name: ds.0.items.0
+            value: '*'
+          - type: STRING
+            name: ds.0.item_tags.0.tag
+            value: component
+          - type: INTEGER
+            name: ds.0.item_tags.0.operator
+            value: '1'
+          - type: STRING
+            name: ds.0.item_tags.0.value
+            value: voltage
+          - type: INTEGER
+            name: legend_lines
+            value: '2'
+          - type: STRING
+            name: reference
+            value: SHAA
+        - type: svggraph
+          name: Active power
+          x: '36'
+          y: '0'
+          width: '36'
+          height: '5'
+          fields:
+          - type: STRING
+            name: ds.0.items.0
+            value: '*'
+          - type: STRING
+            name: ds.0.item_tags.0.tag
+            value: component
+          - type: INTEGER
+            name: ds.0.item_tags.0.operator
+            value: '1'
+          - type: STRING
+            name: ds.0.item_tags.0.value
+            value: power
+          - type: INTEGER
+            name: legend_lines
+            value: '2'
+          - type: STRING
+            name: reference
+            value: SHAB
+        - type: svggraph
+          name: Current
+          x: '0'
+          y: '5'
+          width: '36'
+          height: '5'
+          fields:
+          - type: STRING
+            name: ds.0.items.0
+            value: '*'
+          - type: STRING
+            name: ds.0.item_tags.0.tag
+            value: component
+          - type: INTEGER
+            name: ds.0.item_tags.0.operator
+            value: '1'
+          - type: STRING
+            name: ds.0.item_tags.0.value
+            value: current
+          - type: INTEGER
+            name: legend_lines
+            value: '2'
+          - type: STRING
+            name: reference
+            value: SHAC
+        - type: svggraph
+          name: Other measurements
+          x: '36'
+          y: '5'
+          width: '36'
+          height: '5'
+          fields:
+          - type: STRING
+            name: ds.0.items.0
+            value: '*'
+          - type: STRING
+            name: ds.0.item_tags.0.tag
+            value: component
+          - type: INTEGER
+            name: ds.0.item_tags.0.operator
+            value: '1'
+          - type: STRING
+            name: ds.0.item_tags.0.value
+            value: sensor
+          - type: INTEGER
+            name: legend_lines
+            value: '2'
+          - type: STRING
+            name: reference
+            value: SHAD
+        - type: svggraph
+          name: Energy counters
+          x: '0'
+          y: '10'
+          width: '72'
+          height: '5'
+          fields:
+          - type: STRING
+            name: ds.0.items.0
+            value: '*'
+          - type: STRING
+            name: ds.0.item_tags.0.tag
+            value: component
+          - type: INTEGER
+            name: ds.0.item_tags.0.operator
+            value: '1'
+          - type: STRING
+            name: ds.0.item_tags.0.value
+            value: counter
+          - type: INTEGER
+            name: legend_lines
+            value: '2'
+          - type: STRING
+            name: reference
+            value: SHAE
+        - type: graph
+          name: Data availability
+          x: '0'
+          y: '15'
+          width: '72'
+          height: '3'
+          fields:
+          - type: GRAPH
+            name: graphid.0
+            value:
+              host: smart-MAIC by MQTT Home Assistant discovery
+              name: 'smart-MAIC: Data availability'
+          - type: STRING
+            name: reference
+            value: SHAF
     valuemaps:
     - uuid: a5407c66c02e40dfa81924dae4276cad
       name: smart-MAIC relay state
