@@ -46,6 +46,12 @@ def mqtt_key(suffix: str) -> str:
 KEY_JSON = mqtt_key("JSON")
 KEY_AVAIL = mqtt_key("availability")
 KEY_OUT = mqtt_key("OUT")
+# Home Assistant device discovery config (retained, published by the device)
+KEY_HA = (
+    'mqtt.get["{$SMARTMAIC.MQTT.URL}",'
+    '"{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config",'
+    '"{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]'
+)
 
 
 def ref(key: str) -> str:
@@ -87,6 +93,34 @@ def jsonpath_item(name, key, path, units, component, *, value_type="FLOAT",
         "master_item": {"key": KEY_JSON},
         "tags": tags(**item_tags),
     }
+
+
+def ha_meta_item(name, key, path, inventory_link=None, description="", script=None):
+    """Device metadata from the Home Assistant discovery config."""
+    if script:
+        first = {"type": "JAVASCRIPT", "parameters": [script]}
+    else:
+        first = {"type": "JSONPATH", "parameters": [path], "error_handler": "DISCARD_VALUE"}
+    item = {
+        "uuid": make_uuid("item", key),
+        "name": name,
+        "type": "DEPENDENT",
+        "key": key,
+        "delay": "0",
+        "value_type": "CHAR",
+        "trends": "0",
+        "inventory_link": inventory_link,
+        "description": description or f"Field {path} of the Home Assistant discovery config.",
+        "preprocessing": [
+            first,
+            {"type": "DISCARD_UNCHANGED_HEARTBEAT", "parameters": ["1d"]},
+        ],
+        "master_item": {"key": KEY_HA},
+        "tags": tags(component="inventory"),
+    }
+    if not inventory_link:
+        del item["inventory_link"]
+    return item
 
 
 def js_sum_item(name, key, fields, units, component, description=""):
@@ -170,6 +204,41 @@ def build_items():
             "valuemap": {"name": "smart-MAIC relay state"},
             "tags": tags(component="relay"),
         },
+        {
+            "uuid": make_uuid("item", "ha.config"),
+            "name": "Home Assistant discovery config",
+            "type": "ZABBIX_ACTIVE",
+            "key": KEY_HA,
+            "delay": "0",
+            "history": "7d",
+            "value_type": "TEXT",
+            "trends": "0",
+            "description": (
+                "Retained Home Assistant device discovery message from topic "
+                "{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config. "
+                "Device metadata (name, manufacturer, model, serial number, hardware) "
+                "is taken from its dev object. The message is retained, so it arrives "
+                "when the agent subscribes and whenever the device republishes it."
+            ),
+            "tags": tags(component="raw"),
+        },
+        ha_meta_item("Device name", "smartmaic.device.name", "$.dev.name", "NAME"),
+        ha_meta_item("Manufacturer", "smartmaic.device.manufacturer", "$.dev.mf", "VENDOR"),
+        ha_meta_item("Model", "smartmaic.device.model", "$.dev.mdl", "MODEL"),
+        ha_meta_item("Serial number", "smartmaic.device.serial", "$.dev.sn", "SERIALNO_A"),
+        ha_meta_item("Hardware version", "smartmaic.device.hw", "$.dev.hw", "HARDWARE"),
+        ha_meta_item("Discovered components", "smartmaic.device.components", "$.cmps",
+                     script=(
+                         "// Names of components announced in the discovery config\n"
+                         "return Object.keys(JSON.parse(value).cmps || {}).join(', ');"
+                     ),
+                     description=(
+                         "Comma separated list of components (sensors and switches) "
+                         "announced in the discovery config."
+                     )),
+        jsonpath_item("Device temperature", "smartmaic.temperature", "$.Temp", "°C",
+                      "temperature",
+                      description="Internal temperature of the device (Temp key of the JSON)."),
     ]
 
     for p in PHASES:
@@ -334,6 +403,14 @@ def build_triggers():
     ))
 
     out.append(trig(
+        "smart-MAIC: Device temperature is too high",
+        f"min({ref('smartmaic.temperature')},5m)>{{$SMARTMAIC.TEMP.MAX}}",
+        "AVERAGE",
+        description="Internal temperature of the device was above {$SMARTMAIC.TEMP.MAX} °C for 5 minutes.",
+        opdata="Temperature: {ITEM.LASTVALUE1}",
+    ))
+
+    out.append(trig(
         "smart-MAIC: Output relay state has changed",
         f"change({ref(KEY_OUT)})<>0",
         "INFO",
@@ -443,6 +520,9 @@ MACROS = [
     ("{$SMARTMAIC.MQTT.TOPIC.PREFIX}", "smart-maic",
      "Topic prefix configured on the device.",
      "TEXT", SECTION_CONN, "Topic prefix"),
+    ("{$SMARTMAIC.HA.PREFIX}", "homeassistant",
+     "Home Assistant discovery prefix (device metadata is read from <prefix>/device/smart-maic/<sn>/config).",
+     "TEXT", SECTION_CONN, "Home Assistant discovery prefix"),
     ("{$SMARTMAIC.SN}", "",
      "Device serial number, the middle part of the topic (smart-maic/<sn>/JSON).",
      "TEXT", SECTION_CONN, "Device serial number"),
@@ -470,6 +550,9 @@ MACROS = [
     ("{$SMARTMAIC.POWER.MAX}", "15000",
      "Total active power threshold, W.",
      "TEXT", SECTION_THRESH, "Max total power, W"),
+    ("{$SMARTMAIC.TEMP.MAX}", "60",
+     "Device internal temperature threshold, °C.",
+     "TEXT", SECTION_THRESH, "Max device temperature, °C"),
 ]
 
 
@@ -505,9 +588,10 @@ smart-MAIC D103 3-channel energy meter (and compatible models) publishing teleme
 
 Requires Zabbix agent 2 with the MQTT plugin; all items are active checks.
 Topics used (prefix/serial are macros):
-  smart-maic/<sn>/JSON          - telemetry: V1..3, A1..3, W1..3, Wh1..3, PF1..3
+  smart-maic/<sn>/JSON          - telemetry: V1..3, A1..3, W1..3, Wh1..3, PF1..3, Temp
   smart-maic/<sn>/availability  - online/offline
   smart-maic/<sn>/OUT           - relay state 1/0
+  homeassistant/device/smart-maic/<sn>/config - HA discovery: device name, model, sn, hw
 
 Set {$SMARTMAIC.SN} and {$SMARTMAIC.MQTT.URL} on the host (and credentials if needed).
 Source: https://github.com/ujin77/smart-maic-zabbix"""

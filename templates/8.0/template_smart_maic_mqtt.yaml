@@ -12,9 +12,10 @@ zabbix_export:
 
       Requires Zabbix agent 2 with the MQTT plugin; all items are active checks.
       Topics used (prefix/serial are macros):
-        smart-maic/<sn>/JSON          - telemetry: V1..3, A1..3, W1..3, Wh1..3, PF1..3
+        smart-maic/<sn>/JSON          - telemetry: V1..3, A1..3, W1..3, Wh1..3, PF1..3, Temp
         smart-maic/<sn>/availability  - online/offline
         smart-maic/<sn>/OUT           - relay state 1/0
+        homeassistant/device/smart-maic/<sn>/config - HA discovery: device name, model, sn, hw
 
       Set {$SMARTMAIC.SN} and {$SMARTMAIC.MQTT.URL} on the host (and credentials if needed).
       Source: https://github.com/ujin77/smart-maic-zabbix
@@ -61,6 +62,168 @@ zabbix_export:
       tags:
       - tag: component
         value: relay
+    - uuid: f91d958de76643bba511b455be1a20a3
+      name: Home Assistant discovery config
+      type: ZABBIX_ACTIVE
+      key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      delay: '0'
+      history: 7d
+      value_type: TEXT
+      trends: '0'
+      description: Retained Home Assistant device discovery message from topic {$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config. Device metadata (name, manufacturer, model, serial number, hardware) is taken from its dev object. The message is retained, so it arrives when the agent subscribes and whenever the device republishes it.
+      tags:
+      - tag: component
+        value: raw
+    - uuid: 61a7dabf33db445e9ce6d5a517b55a7b
+      name: Device name
+      type: DEPENDENT
+      key: smartmaic.device.name
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      inventory_link: NAME
+      description: Field $.dev.name of the Home Assistant discovery config.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.dev.name
+        error_handler: DISCARD_VALUE
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: 3b325fbb847b433ba791f0106e6a9933
+      name: Manufacturer
+      type: DEPENDENT
+      key: smartmaic.device.manufacturer
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      inventory_link: VENDOR
+      description: Field $.dev.mf of the Home Assistant discovery config.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.dev.mf
+        error_handler: DISCARD_VALUE
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: 3952d410a51e47b58eb089a2a963c926
+      name: Model
+      type: DEPENDENT
+      key: smartmaic.device.model
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      inventory_link: MODEL
+      description: Field $.dev.mdl of the Home Assistant discovery config.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.dev.mdl
+        error_handler: DISCARD_VALUE
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: eca5a634e4964a29983d6ad63d2cb147
+      name: Serial number
+      type: DEPENDENT
+      key: smartmaic.device.serial
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      inventory_link: SERIALNO_A
+      description: Field $.dev.sn of the Home Assistant discovery config.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.dev.sn
+        error_handler: DISCARD_VALUE
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: 4694a8e7e1cc4c7dba18b72f66dac22e
+      name: Hardware version
+      type: DEPENDENT
+      key: smartmaic.device.hw
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      inventory_link: HARDWARE
+      description: Field $.dev.hw of the Home Assistant discovery config.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.dev.hw
+        error_handler: DISCARD_VALUE
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: f21006d97c58430c8f2b5cfd90863503
+      name: Discovered components
+      type: DEPENDENT
+      key: smartmaic.device.components
+      delay: '0'
+      value_type: CHAR
+      trends: '0'
+      description: Comma separated list of components (sensors and switches) announced in the discovery config.
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |-
+          // Names of components announced in the discovery config
+          return Object.keys(JSON.parse(value).cmps || {}).join(', ');
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1d
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.HA.PREFIX}/device/smart-maic/{$SMARTMAIC.SN}/config","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: inventory
+    - uuid: 082296b352854111b6357137bc194387
+      name: Device temperature
+      type: DEPENDENT
+      key: smartmaic.temperature
+      delay: '0'
+      value_type: FLOAT
+      units: °C
+      description: Internal temperature of the device (Temp key of the JSON).
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.Temp
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: mqtt.get["{$SMARTMAIC.MQTT.URL}","{$SMARTMAIC.MQTT.TOPIC.PREFIX}/{$SMARTMAIC.SN}/JSON","{$SMARTMAIC.MQTT.USER}","{$SMARTMAIC.MQTT.PASSWORD}"]
+      tags:
+      - tag: component
+        value: temperature
     - uuid: 1907e130bd674472b6e5639edae4163c
       name: 'Phase 1: Voltage'
       type: DEPENDENT
@@ -525,11 +688,19 @@ zabbix_export:
         priority: '4'
         section_name: MQTT connection
         label: Topic prefix
+    - macro: '{$SMARTMAIC.HA.PREFIX}'
+      value: homeassistant
+      description: Home Assistant discovery prefix (device metadata is read from <prefix>/device/smart-maic/<sn>/config).
+      config:
+        type: TEXT
+        priority: '5'
+        section_name: MQTT connection
+        label: Home Assistant discovery prefix
     - macro: '{$SMARTMAIC.SN}'
       description: Device serial number, the middle part of the topic (smart-maic/<sn>/JSON).
       config:
         type: TEXT
-        priority: '5'
+        priority: '6'
         section_name: MQTT connection
         label: Device serial number
         required: 'YES'
@@ -539,7 +710,7 @@ zabbix_export:
       description: Time without telemetry after which a problem is raised.
       config:
         type: TEXT
-        priority: '6'
+        priority: '7'
         section_name: Thresholds
         label: No data timeout
     - macro: '{$SMARTMAIC.VOLTAGE.MIN}'
@@ -547,7 +718,7 @@ zabbix_export:
       description: 'Low voltage threshold, V (230 V -10%). Use context for a phase: {$SMARTMAIC.VOLTAGE.MIN:"2"}.'
       config:
         type: TEXT
-        priority: '7'
+        priority: '8'
         section_name: Thresholds
         label: Low voltage, V
     - macro: '{$SMARTMAIC.VOLTAGE.MAX}'
@@ -555,7 +726,7 @@ zabbix_export:
       description: High voltage threshold, V (230 V +10%). Use context for a phase.
       config:
         type: TEXT
-        priority: '8'
+        priority: '9'
         section_name: Thresholds
         label: High voltage, V
     - macro: '{$SMARTMAIC.VOLTAGE.LOSS}'
@@ -563,7 +734,7 @@ zabbix_export:
       description: Below this voltage the phase is treated as lost, V. Set to 0 with context to ignore an unused phase.
       config:
         type: TEXT
-        priority: '9'
+        priority: '10'
         section_name: Thresholds
         label: Phase loss voltage, V
     - macro: '{$SMARTMAIC.VOLTAGE.PERIOD}'
@@ -571,7 +742,7 @@ zabbix_export:
       description: Period during which voltage must stay out of range to raise a problem.
       config:
         type: TEXT
-        priority: '10'
+        priority: '11'
         section_name: Thresholds
         label: Voltage evaluation period
     - macro: '{$SMARTMAIC.CURRENT.MAX}'
@@ -579,7 +750,7 @@ zabbix_export:
       description: 'Phase current threshold, A. Use context for a phase: {$SMARTMAIC.CURRENT.MAX:"1"}.'
       config:
         type: TEXT
-        priority: '11'
+        priority: '12'
         section_name: Thresholds
         label: Max phase current, A
     - macro: '{$SMARTMAIC.CURRENT.PERIOD}'
@@ -587,7 +758,7 @@ zabbix_export:
       description: Period during which current/power must stay above the threshold to raise a problem.
       config:
         type: TEXT
-        priority: '12'
+        priority: '13'
         section_name: Thresholds
         label: Current evaluation period
     - macro: '{$SMARTMAIC.POWER.MAX}'
@@ -595,9 +766,17 @@ zabbix_export:
       description: Total active power threshold, W.
       config:
         type: TEXT
-        priority: '13'
+        priority: '14'
         section_name: Thresholds
         label: Max total power, W
+    - macro: '{$SMARTMAIC.TEMP.MAX}'
+      value: '60'
+      description: Device internal temperature threshold, °C.
+      config:
+        type: TEXT
+        priority: '15'
+        section_name: Thresholds
+        label: Max device temperature, °C
     dashboards:
     - uuid: afe45c80cd9649fd82171d919423d575
       name: smart-MAIC overview
@@ -898,6 +1077,15 @@ zabbix_export:
     priority: WARNING
     description: Total active power was above {$SMARTMAIC.POWER.MAX} W during {$SMARTMAIC.CURRENT.PERIOD}.
     opdata: 'Power: {ITEM.LASTVALUE1}'
+    tags:
+    - tag: scope
+      value: notice
+  - uuid: cc22bb8c948a43e89cfeab07f22282ef
+    expression: min(/smart-MAIC D103 by MQTT/smartmaic.temperature,5m)>{$SMARTMAIC.TEMP.MAX}
+    name: 'smart-MAIC: Device temperature is too high'
+    priority: AVERAGE
+    description: Internal temperature of the device was above {$SMARTMAIC.TEMP.MAX} °C for 5 minutes.
+    opdata: 'Temperature: {ITEM.LASTVALUE1}'
     tags:
     - tag: scope
       value: notice

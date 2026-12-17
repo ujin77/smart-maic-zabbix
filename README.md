@@ -22,6 +22,7 @@ Host Wizard (`wizard_ready`, підписи й секції макросів).
 | `smart-maic/<sn>/JSON` | `{"V1":..,"A1":..,"W1":..,"Wh1":..,"PF1":..,...}` | майстер-елемент, з нього залежні елементи через JSONPath |
 | `smart-maic/<sn>/availability` | `online` / `offline` | доступність пристрою |
 | `smart-maic/<sn>/OUT` | `1` / `0` | стан вбудованого реле |
+| `homeassistant/device/smart-maic/<sn>/config` | Home Assistant discovery (retained) | назва, виробник, модель, серійний номер, версія заліза, список компонентів |
 
 Agent 2 підписується на топіки і передає кожне повідомлення на сервер, тому інтервал
 оновлення для MQTT-елементів не використовується (Zabbix сам виставляє `0`).
@@ -64,10 +65,23 @@ Agent 2 підписується на топіки і передає кожне 
 | Total: Current / Active power / Energy | `smartmaic.{current,power,energy}.total` | сума трьох каналів |
 | Total: Energy today | `smartmaic.energy.today` | Wh з опівночі (часовий пояс Zabbix server) |
 | Total: Energy this month | `smartmaic.energy.month` | Wh з 1-го числа, рахується з трендів, тому запрацює через годину після першого значення місяця |
+| Device temperature | `smartmaic.temperature` | °C (ключ `Temp`) |
 | Device availability | `mqtt.get[...availability...]` | online/offline |
+| Device name / Manufacturer / Model / Serial number / Hardware version | `smartmaic.device.{name,manufacturer,model,serial,hw}` | з об'єкта `dev` discovery-конфігу |
+| Discovered components | `smartmaic.device.components` | ключі `cmps` з discovery-конфігу |
 | Output relay state | `mqtt.get[...OUT...]` | On/Off |
 
 Wh показуються з SI-префіксами, тобто як kWh/MWh.
+
+### Дані з Home Assistant discovery
+
+Пристрій публікує retained-повідомлення `homeassistant/device/smart-maic/<sn>/config`.
+Шаблон підписується на нього (префікс задає `{$SMARTMAIC.HA.PREFIX}`) і бере з
+нього метадані пристрою. Ці елементи прив'язані до інвентаря хоста (Name, Vendor,
+Model, Serial number A, Hardware), тож якщо ввімкнути на хості
+*Inventory → Automatic*, інвентар заповниться сам. Оскільки повідомлення retained,
+воно приходить одразу після підписки агента, а далі лише коли пристрій його
+перепублікує.
 
 Також є 5 графіків (напруга, струм, потужність, коефіцієнт потужності, лічильники
 енергії) і дашборд шаблону **smart-MAIC overview**.
@@ -83,6 +97,7 @@ Wh показуються з SI-префіксами, тобто як kWh/MWh.
 | Phase N: High voltage | Average | весь період вище `{$SMARTMAIC.VOLTAGE.MAX}` |
 | Phase N: High current | Average | весь `{$SMARTMAIC.CURRENT.PERIOD}` вище `{$SMARTMAIC.CURRENT.MAX}` |
 | Total power is too high | Warning | сумарна потужність вище `{$SMARTMAIC.POWER.MAX}` |
+| Device temperature is too high | Average | 5 хвилин температура пристрою вище `{$SMARTMAIC.TEMP.MAX}` |
 | Output relay state has changed | Info | реле перемкнулося (закривається вручну) |
 
 ## Макроси
@@ -93,6 +108,7 @@ Wh показуються з SI-префіксами, тобто як kWh/MWh.
 | `{$SMARTMAIC.MQTT.USER}` | | логін MQTT |
 | `{$SMARTMAIC.MQTT.PASSWORD}` | | пароль MQTT (secret) |
 | `{$SMARTMAIC.MQTT.TOPIC.PREFIX}` | `smart-maic` | префікс топіків |
+| `{$SMARTMAIC.HA.PREFIX}` | `homeassistant` | префікс Home Assistant discovery |
 | `{$SMARTMAIC.SN}` | | серійний номер (обов'язково) |
 | `{$SMARTMAIC.NODATA.TIMEOUT}` | `5m` | час без телеметрії |
 | `{$SMARTMAIC.VOLTAGE.MIN}` | `207` | нижня межа напруги, V (230 V −10%) |
@@ -102,6 +118,7 @@ Wh показуються з SI-префіксами, тобто як kWh/MWh.
 | `{$SMARTMAIC.CURRENT.MAX}` | `32` | межа струму фази, A |
 | `{$SMARTMAIC.CURRENT.PERIOD}` | `5m` | період оцінки струму та потужності |
 | `{$SMARTMAIC.POWER.MAX}` | `15000` | межа сумарної потужності, W |
+| `{$SMARTMAIC.TEMP.MAX}` | `60` | межа температури пристрою, °C |
 
 Пороги напруги та струму підтримують **контекст з номером фази**, тож кожну фазу можна
 налаштувати окремо. Наприклад, якщо третій канал не підключений:
